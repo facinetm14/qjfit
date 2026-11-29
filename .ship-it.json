@@ -1,0 +1,17 @@
+{
+  "agent": "codex",
+  "hooks": {
+    "setup": [
+      "yarn install --frozen-lockfile"
+    ],
+    "checks": [
+      "yarn run lint",
+      "yarn run typecheck",
+      "yarn run test",
+      "yarn run build"
+    ],
+    "acceptance": []
+  },
+  "ciChecks": [],
+  "generated": []
+}

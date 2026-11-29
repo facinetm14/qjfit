@@ -1,0 +1,28 @@
+@baseUrl = http://localhost:3000
+
+### Disponibilité du serveur
+GET {{baseUrl}}/health
+
+### Correspondance — déposer un CV de test (PDF ou DOCX, 5 Mo maximum)
+# Réponse 202 avec { ticketId, remaining }. Deux dépôts par IP et par jour.
+# Au-delà du quota, la réponse 429 indique l’heure de renouvellement (resetAt).
+# Un CV sans intitulé ni technologie identifiable donne une réponse 400.
+POST {{baseUrl}}/api/match
+Content-Type: multipart/form-data; boundary=----boundary
+
+------boundary
+Content-Disposition: form-data; name="cv"; filename="minimal-cv.docx"
+Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document
+
+< ../apps/back/src/cv/infrastructure/adapters/output/cv-parsing/fixtures/minimal-cv.docx
+------boundary--
+
+### Correspondance — consulter le ticket obtenu au dépôt
+# Remplacer la valeur ci-dessous par le ticketId reçu. La consultation est
+# gratuite. Une réponse 404 indique un ticket inconnu ou expiré.
+# { status: "pending" }
+# { status: "completed", results: [{ job: {...}, score, summary, matchReasons,
+#     missingSkills, seniorityFit, redFlags, rankingScore }, ...] }
+# { status: "failed", error }
+@ticketId = remplacer-par-le-ticket-recu
+GET {{baseUrl}}/api/match/{{ticketId}}

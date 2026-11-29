@@ -1,91 +1,54 @@
 # QJFit
 
-QJFit collects job postings and ranks them against a candidate’s CV. The backend narrows the candidate set before asking a scoring provider to explain individual matches.
+QJFit aide les professionnels de la tech en France à choisir les offres auxquelles candidater. Le visiteur dépose un CV, puis consulte des offres classées avec une explication des correspondances et des compétences manquantes. Chaque demande est indépendante. QJFit traite le CV en mémoire et limite l’accès aux résultats à la durée du ticket.
 
-## Follow one offer
+## Comprendre le projet
 
-The [scoring tests](apps/back/src/scoring/application/usecases/score-match-candidates.usecase.spec.ts) use a fictional Backend Engineer opening at Acme in Paris. Its description mentions TypeScript, which also appears in the candidate’s skills. The fixture gives the offer a score of 80 and records TypeScript as a match reason. That value comes from a test double. A live provider can return a different assessment.
+| Pour… | Lire… |
+| --- | --- |
+| Comprendre le vivier, la signature de recherche et la fenêtre de fraîcheur | [Vocabulaire métier](CONTEXT.md) |
+| Suivre le parcours du dépôt aux résultats | [PRD 0001 · Correspondance entre CV et offres](docs/prd/0001-mise-en-correspondance-des-offres-et-du-cv.md) |
+| Savoir quand QJFit interroge France Travail | [PRD 0002 · Collecte ciblée à la demande](docs/prd/0002-collecte-ciblee-a-la-demande.md) |
+| Retrouver une décision, sa date et son statut | [Décisions d’architecture](docs/adr/) |
+| Essayer le dépôt et le suivi d’un ticket | [Requêtes HTTP](contract/main.http) |
 
-Start with the [scoring use case](apps/back/src/scoring/application/usecases/score-match-candidates.usecase.ts) to see how job and CV inputs reach the provider, then inspect the tests to see which behavior the application controls.
+France Travail est la source active. Le connecteur RSS Welcome to the Jungle attend un flux vérifié. OpenRouter assure la notation par lots. Le rapprochement des intitulés utilise encore une approximation lexicale. [ADR sur la notation](docs/adr/0020-fournisseur-de-notation-provisoire-via-openrouter.md) · [ADR sur les intitulés](docs/adr/0018-approximation-lexicale-des-intitules-de-poste.md)
 
-## Tech Stack
+## Démarrage local avec Docker
 
-- Backend: Node.js 20, TypeScript, Express, Prisma, Pino
-- Frontend: Vue 3 + Vite + TypeScript
-- Data: PostgreSQL 16
-- Reverse proxy: Caddy (local), Traefik (production)
-- Infra: Docker Compose
+Prérequis : Docker et Docker Compose. Depuis la racine, copier le modèle de configuration :
 
-## Repository Structure
-
-```txt
-apps/
-  back/      # Backend API
-  front/     # Frontend app
-ops/
-  Caddyfile  # Reverse proxy config
-```
-
-## Prerequisites
-
-- Node.js >= 20
-- Yarn (run `corepack enable` once; Corepack then provisions the pinned Yarn version from `package.json`)
-- Docker + Docker Compose
-
-## Environment Setup
-
-1. Create your local env file from the example:
-
-```bash
+```sh
 cp .env.example .env
 ```
 
-2. Ensure your `.env` contains at least:
+Renseigner `OPENROUTER_API_KEY`, `FRANCE_TRAVAIL_CLIENT_ID` et `FRANCE_TRAVAIL_CLIENT_SECRET` dans `.env`. Pour l’accès via Caddy, associer `qjfit` à `127.0.0.1` dans le fichier hosts de la machine et définir `CORS_ORIGIN=https://qjfit:8443`.
 
-```bash
-DATABASE_URL='your db url'
-NODE_ENV=development
-PORT=3000
-CORS_ORIGIN=http://qjfit
-VITE_API_URL=
-```
-
-## Local Domain (`https://qjfit:8443`)
-
-Map the domain to localhost once:
-
-```bash
-echo "127.0.0.1 qjfit" | sudo tee -a /etc/hosts
-```
-
-Caddy listens on host ports 8080/8443 (not 80/443) so it doesn't collide
-with anything else already bound to the standard ports on your machine.
-
-## Run with Docker
-
-```bash
+```sh
+docker compose up -d db redis
+docker compose run --rm api yarn workspace @qjfit/back prisma:migrate:deploy
 docker compose up --build
 ```
 
-Services:
+Ouvrir `https://qjfit:8443` (certificat local Caddy). L’API et le serveur Vite sont également publiés sur les ports 3000 et 5173.
 
-- App via Caddy: `https://qjfit:8443` (self-signed cert, `tls internal`)
-- API (direct): `http://localhost:3000`
-- Web (direct): `http://localhost:5173`
-- Postgres: `localhost:5432`
+## Développement avec Yarn
 
-## Run in Workspace Mode
+Installer Node.js 20 et activer Yarn Classic via Corepack. Pour exécuter les applications sur l’hôte avec PostgreSQL et Redis dans Docker, remplacer les noms d’hôte `db` et `redis` par `localhost` dans les URL de `.env`. Définir `CORS_ORIGIN=http://localhost:5173`.
 
-Install dependencies:
-
-```bash
+```sh
 corepack enable
-yarn install
+yarn install --frozen-lockfile
+docker compose up -d db redis
+yarn workspace @qjfit/back dotenv -e ../../.env -- prisma migrate deploy --schema prisma/schema.prisma
 ```
 
-Run backend and frontend in separate terminals:
+Lancer `yarn dev:back` et `yarn dev:front` dans deux terminaux. Les commandes de vérification sont `yarn typecheck`, `yarn lint` et `yarn test`. Les tests d’intégration du serveur utilisent PostgreSQL et Redis.
 
-```bash
-yarn dev:back
-yarn dev:front
-```
+## Se repérer dans le code
+
+Le [serveur TypeScript et Express](apps/back/src/) regroupe les cas d’usage par domaine. Le [client Vue](apps/front/src/) gère le dépôt et la consultation du ticket. Prisma utilise PostgreSQL pour les offres et l’historique de collecte. Redis gère les tickets, les quotas, la fraîcheur et les verrous.
+
+Pour suivre une offre, partir du [cas d’usage de notation](apps/back/src/scoring/application/usecases/score-match-candidates.usecase.ts). Son test utilise un poste fictif de Backend Engineer chez Acme à Paris. TypeScript figure dans le CV et l’annonce. La note de 80 provient du double de test, ce qui permet de vérifier le classement indépendamment du modèle. [Test du cas d’usage](apps/back/src/scoring/application/usecases/score-match-candidates.usecase.spec.ts)
+
+Le [Caddyfile](ops/Caddyfile) définit le routage local. La [configuration de production](docker-compose.prod.yml) déclare les routes Traefik et fait terminer les migrations avant de démarrer le serveur.

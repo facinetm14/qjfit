@@ -34,6 +34,7 @@
     "@types/express": "^4.17.21"
   },
   "devDependencies": {
-    "@types/jest": "^30.0.0"
+    "@types/jest": "^30.0.0",
+    "ship-it": "git+https://github.com/facinetm14/ship-it.git"
   }
 }
