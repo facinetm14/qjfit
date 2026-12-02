@@ -6,6 +6,7 @@ import {
 import { TYPES } from "./container/types.js";
 import type { CreateMatchRequestUseCase } from "@match/application/usecases/create-match-request.usecase.js";
 import type { GetMatchTicketUseCase } from "@match/application/usecases/get-match-ticket.usecase.js";
+import type { PreviewCvTextUseCase } from "@cv/application/usecases/preview-cv-text.usecase.js";
 
 // ADR 0021 §1: the job pool refresh is no longer fired on a fixed interval —
 // it's triggered per query signature from inside a match request instead
@@ -22,6 +23,9 @@ export function bootstrap(deps: CreateSchedulerFromEnvDeps = {}): void {
   const app = createApp(logger, {
     createMatchRequestUseCase: container.get<CreateMatchRequestUseCase>(
       TYPES.CreateMatchRequestUseCase,
+    ),
+    previewCvTextUseCase: container.get<PreviewCvTextUseCase>(
+      TYPES.PreviewCvTextUseCase,
     ),
     getMatchTicketUseCase: container.get<GetMatchTicketUseCase>(
       TYPES.GetMatchTicketUseCase,

@@ -2,6 +2,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import multer from "multer";
 import type { CreateMatchRequestUseCase } from "../../../../application/usecases/create-match-request.usecase.js";
 import type { GetMatchTicketUseCase } from "../../../../application/usecases/get-match-ticket.usecase.js";
+import type { PreviewCvTextUseCase } from "@cv/application/usecases/preview-cv-text.usecase.js";
 import {
   CV_MAX_FILE_SIZE_BYTES,
   isCvMimeType,
@@ -13,6 +14,7 @@ import { MatchRateLimitExceededError } from "@rate-limiting/domain/errors/match-
 
 export interface MatchControllerDependencies {
   readonly createMatchRequestUseCase: CreateMatchRequestUseCase;
+  readonly previewCvTextUseCase: PreviewCvTextUseCase;
   readonly getMatchTicketUseCase: GetMatchTicketUseCase;
 }
 
@@ -30,6 +32,27 @@ const upload = multer({
 
 export function createMatchRouter(deps: MatchControllerDependencies): Router {
   const router = Router();
+
+  router.post(
+    "/preview",
+    upload.single("cv"),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        if (!req.file) {
+          res.status(400).json({ error: "A CV file is required." });
+          return;
+        }
+
+        const { markdown } = await deps.previewCvTextUseCase.execute({
+          cvFile: { buffer: req.file.buffer, mimeType: req.file.mimetype },
+        });
+
+        res.status(200).json({ markdown });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
 
   router.post(
     "/",

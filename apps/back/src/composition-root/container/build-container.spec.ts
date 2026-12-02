@@ -3,6 +3,7 @@ import { buildContainer } from "./build-container.js";
 import { ExecuteFetchRunLifecycleUseCase } from "@fetch-runs/application/usecases/execute-fetch-run-lifecycle.usecase.js";
 import { ScoreMatchCandidatesUseCase } from "@scoring/application/usecases/score-match-candidates.usecase.js";
 import { FetchRunScheduler } from "@fetch-runs/infrastructure/adapters/input/scheduler/fetch-run-scheduler.js";
+import { PreviewCvTextUseCase } from "@cv/application/usecases/preview-cv-text.usecase.js";
 import type { FetchRunsRepositoryPort } from "@fetch-runs/application/ports/fetch-runs-repository.port.js";
 import type { FetchSourcePort } from "@fetch-runs/application/ports/fetch-source.port.js";
 import type { AppConfig } from "../config.js";
@@ -58,6 +59,9 @@ describe("buildContainer", () => {
     expect(
       container.get(TYPES.ScoreMatchCandidatesUseCase),
     ).toBeInstanceOf(ScoreMatchCandidatesUseCase);
+    expect(container.get(TYPES.PreviewCvTextUseCase)).toBeInstanceOf(
+      PreviewCvTextUseCase,
+    );
   });
 
   it("resolves every dependency as a singleton across the graph", () => {

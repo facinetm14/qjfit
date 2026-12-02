@@ -3,6 +3,7 @@ import pino from "pino";
 import { createApp, type AppDependencies } from "./app.js";
 import { CreateMatchRequestUseCase } from "@match/application/usecases/create-match-request.usecase.js";
 import { GetMatchTicketUseCase } from "@match/application/usecases/get-match-ticket.usecase.js";
+import { PreviewCvTextUseCase } from "@cv/application/usecases/preview-cv-text.usecase.js";
 import type { RateLimiterPort } from "@rate-limiting/application/ports/rate-limiter.port.js";
 import type { RateLimitDecision } from "@rate-limiting/domain/rate-limit-decision.entity.js";
 import type {
@@ -48,8 +49,15 @@ class FakeRateLimiter implements RateLimiterPort {
 }
 
 class FakeCvTextExtractor implements CvTextExtractorPort {
-  async extract(_file: CvFile): Promise<string> {
-    return "Backend Developer, Paris, CDI, 5 years of experience";
+  calls: CvFile[] = [];
+
+  constructor(
+    private readonly text = "Backend Developer, Paris, CDI, 5 years of experience",
+  ) {}
+
+  async extract(file: CvFile): Promise<string> {
+    this.calls.push(file);
+    return this.text;
   }
 }
 
@@ -158,21 +166,24 @@ function buildDeps(overrides: {
   jobs?: readonly Job[];
   matchTicketStore?: MatchTicketStorePort;
   scoreMatchCandidates?: ScoreMatchCandidatesPort;
+  cvTextExtractor?: CvTextExtractorPort;
 } = {}): AppDependencies {
   const rateLimiter = overrides.rateLimiter ?? new FakeRateLimiter();
   const matchTicketStore = overrides.matchTicketStore ?? new FakeMatchTicketStore();
   const jobsRepository = new FakeJobsRepository(overrides.jobs ?? [buildJob()]);
+  const cvTextExtractor = overrides.cvTextExtractor ?? new FakeCvTextExtractor();
 
   return {
     createMatchRequestUseCase: new CreateMatchRequestUseCase(
       rateLimiter,
-      new FakeCvTextExtractor(),
+      cvTextExtractor,
       matchTicketStore,
       jobsRepository,
       new FakeEnsureFreshJobPoolForSignature(),
       overrides.scoreMatchCandidates ?? new FakeScoreMatchCandidates(),
       new FakeLogger(),
     ),
+    previewCvTextUseCase: new PreviewCvTextUseCase(cvTextExtractor),
     getMatchTicketUseCase: new GetMatchTicketUseCase(matchTicketStore),
   };
 }
@@ -244,6 +255,77 @@ describe("createApp", () => {
       expect(scoreMatchCandidates.calls[0]?.cvMarkdown).toBe(
         "Backend Developer, Paris, CDI, 5 years of experience",
       );
+    });
+
+    maybeIt("previews the exact provider markdown without consuming a daily attempt", async () => {
+      const logger = pino({ enabled: false });
+      const rateLimiter = new FakeRateLimiter();
+      const cvTextExtractor = new FakeCvTextExtractor(
+        [
+          "Jean Dupont",
+          "jean.dupont@example.com | 06 12 34 56 78 | https://linkedin.com/in/jeandupont",
+          "",
+          "EXPERIENCE",
+          "",
+          "Backend Engineer at Acme",
+        ].join("\n"),
+      );
+      const scoreMatchCandidates = new FakeScoreMatchCandidates();
+      const app = createApp(
+        logger,
+        buildDeps({ rateLimiter, cvTextExtractor, scoreMatchCandidates }),
+      );
+
+      const previewResponse = await request(app)
+        .post("/api/match/preview")
+        .attach("cv", Buffer.from("%PDF-1.4 fake cv"), {
+          filename: "cv.pdf",
+          contentType: "application/pdf",
+        });
+
+      expect(previewResponse.status).toBe(200);
+      expect(previewResponse.body).toEqual({
+        markdown: [
+          "Jean Dupont",
+          "",
+          "## EXPERIENCE",
+          "",
+          "Backend Engineer at Acme",
+        ].join("\n"),
+      });
+      // Opening/closing the preview is not an analysis: no rate-limit slot
+      // is consumed, and the CV itself is never persisted.
+      expect(rateLimiter.calls).toHaveLength(0);
+
+      await request(app)
+        .post("/api/match")
+        .attach("cv", Buffer.from("%PDF-1.4 fake cv"), {
+          filename: "cv.pdf",
+          contentType: "application/pdf",
+        });
+      await flushMicrotasks();
+
+      // Whatever the visitor previewed is byte-for-byte what the scoring
+      // provider receives, whether or not the preview was ever opened.
+      expect(scoreMatchCandidates.calls[0]?.cvMarkdown).toBe(
+        previewResponse.body.markdown,
+      );
+    });
+
+    maybeIt("rejects an unsupported preview upload without parsing it", async () => {
+      const logger = pino({ enabled: false });
+      const cvTextExtractor = new FakeCvTextExtractor();
+      const app = createApp(logger, buildDeps({ cvTextExtractor }));
+
+      const response = await request(app)
+        .post("/api/match/preview")
+        .attach("cv", Buffer.from("not a cv"), {
+          filename: "cv.exe",
+          contentType: "application/x-msdownload",
+        });
+
+      expect(response.status).toBe(400);
+      expect(cvTextExtractor.calls).toHaveLength(0);
     });
 
     maybeIt("scores through the real batched pipeline, sending multiple jobs per scoring call", async () => {

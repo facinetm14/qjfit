@@ -22,6 +22,7 @@ export const PORT_TYPES = {
   RateLimiter: Symbol.for("RateLimiter"),
   MatchTicketStore: Symbol.for("MatchTicketStore"),
   CreateMatchRequestUseCase: Symbol.for("CreateMatchRequestUseCase"),
+  PreviewCvTextUseCase: Symbol.for("PreviewCvTextUseCase"),
   GetMatchTicketUseCase: Symbol.for("GetMatchTicketUseCase"),
   ScoringProvider: Symbol.for("ScoringProvider"),
   EmbeddingProvider: Symbol.for("EmbeddingProvider"),
