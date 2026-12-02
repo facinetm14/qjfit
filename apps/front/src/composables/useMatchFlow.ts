@@ -2,7 +2,7 @@ import { ref } from 'vue';
 import { POOL_STATS } from '../data/jobs.fixture.js';
 import type { MatchedJob, PoolStats } from '../types/job.js';
 import type { ApiMatchTicket } from '../types/match-api.js';
-import { fetchMatchTicket, submitCvMatch } from '../utils/match-api-client.js';
+import { fetchCvPreview, fetchMatchTicket, submitCvMatch } from '../utils/match-api-client.js';
 import { toMatchedJob } from '../utils/map-scored-job.js';
 import { validateCvFile } from '../utils/validate-cv-file.js';
 
@@ -25,13 +25,58 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
   const checksLeft = ref(2);
   const selectedFile = ref<File | null>(null);
   const fileError = ref<string | null>(null);
+  const isPreviewOpen = ref(false);
+  const previewMarkdown = ref<string | null>(null);
+  const isPreviewLoading = ref(false);
+  const previewError = ref<string | null>(null);
   const results = ref<readonly MatchedJob[]>([]);
   const resetAt = ref<Date | null>(null);
   const errorMessage = ref<string | null>(null);
 
+  function clearPreview() {
+    isPreviewOpen.value = false;
+    previewMarkdown.value = null;
+    isPreviewLoading.value = false;
+    previewError.value = null;
+  }
+
   function selectFile(file: File | null) {
     selectedFile.value = file;
     fileError.value = file ? validateCvFile(file).error ?? null : null;
+    clearPreview();
+  }
+
+  async function togglePreview() {
+    if (isPreviewOpen.value) {
+      isPreviewOpen.value = false;
+      return;
+    }
+
+    const file = selectedFile.value;
+    if (!file || !validateCvFile(file).valid) return;
+
+    isPreviewOpen.value = true;
+    previewError.value = null;
+
+    // The previewed markdown is cached for the currently selected file so
+    // closing/reopening is instant and never re-parses the CV.
+    if (previewMarkdown.value !== null) return;
+
+    isPreviewLoading.value = true;
+    try {
+      const result = await fetchCvPreview(file);
+      // Ignore a response that arrived after the visitor picked another file.
+      if (selectedFile.value !== file) return;
+      if (result.kind === 'ok') {
+        previewMarkdown.value = result.markdown;
+      } else {
+        previewError.value = result.message;
+      }
+    } finally {
+      if (selectedFile.value === file) {
+        isPreviewLoading.value = false;
+      }
+    }
   }
 
   async function pollTicket(ticketId: string): Promise<ApiMatchTicket> {
@@ -101,6 +146,7 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     panel.value = 'upload';
     selectedFile.value = null;
     fileError.value = null;
+    clearPreview();
     results.value = [];
     errorMessage.value = null;
   }
@@ -110,11 +156,16 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     checksLeft,
     selectedFile,
     fileError,
+    isPreviewOpen,
+    previewMarkdown,
+    isPreviewLoading,
+    previewError,
     results,
     resetAt,
     errorMessage,
     poolStats,
     selectFile,
+    togglePreview,
     runCheck,
     reset
   };

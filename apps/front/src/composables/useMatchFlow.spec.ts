@@ -76,6 +76,97 @@ describe('createMatchFlow', () => {
     expect(flow.panel.value).toBe('upload');
   });
 
+  it('does not preview without an accepted file', async () => {
+    const previewSpy = vi.spyOn(matchApiClient, 'fetchCvPreview');
+    const flow = createMatchFlow();
+
+    await flow.togglePreview();
+
+    expect(previewSpy).not.toHaveBeenCalled();
+    expect(flow.isPreviewOpen.value).toBe(false);
+  });
+
+  it('opens the preview with the exact backend text without submitting a match or consuming an attempt', async () => {
+    const submitSpy = vi.spyOn(matchApiClient, 'submitCvMatch');
+    const previewSpy = vi.spyOn(matchApiClient, 'fetchCvPreview').mockResolvedValueOnce({
+      kind: 'ok',
+      markdown: '## EXPERIENCE\n\nBackend Engineer at Acme'
+    });
+    const flow = createMatchFlow();
+    const file = pdfFile();
+    flow.selectFile(file);
+    const checksBefore = flow.checksLeft.value;
+
+    await flow.togglePreview();
+
+    expect(previewSpy).toHaveBeenCalledWith(file);
+    expect(flow.isPreviewOpen.value).toBe(true);
+    expect(flow.previewMarkdown.value).toBe('## EXPERIENCE\n\nBackend Engineer at Acme');
+    expect(submitSpy).not.toHaveBeenCalled();
+    expect(flow.checksLeft.value).toBe(checksBefore);
+    expect(flow.panel.value).toBe('upload');
+  });
+
+  it('closes and reopens from cache without another preview request', async () => {
+    const previewSpy = vi.spyOn(matchApiClient, 'fetchCvPreview').mockResolvedValueOnce({
+      kind: 'ok',
+      markdown: '## SKILLS'
+    });
+    const flow = createMatchFlow();
+    flow.selectFile(pdfFile());
+
+    await flow.togglePreview();
+    await flow.togglePreview();
+    expect(flow.isPreviewOpen.value).toBe(false);
+
+    await flow.togglePreview();
+
+    expect(flow.isPreviewOpen.value).toBe(true);
+    expect(flow.previewMarkdown.value).toBe('## SKILLS');
+    expect(previewSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears a stale preview when a different file is selected', async () => {
+    const previewSpy = vi
+      .spyOn(matchApiClient, 'fetchCvPreview')
+      .mockResolvedValueOnce({ kind: 'ok', markdown: 'first cv' })
+      .mockResolvedValueOnce({ kind: 'ok', markdown: 'second cv' });
+    const flow = createMatchFlow();
+    flow.selectFile(pdfFile());
+    await flow.togglePreview();
+
+    const secondFile = new File(['%PDF-1.4 second cv'], 'second.pdf', { type: 'application/pdf' });
+    flow.selectFile(secondFile);
+
+    expect(flow.isPreviewOpen.value).toBe(false);
+    expect(flow.previewMarkdown.value).toBeNull();
+
+    await flow.togglePreview();
+
+    expect(previewSpy).toHaveBeenLastCalledWith(secondFile);
+    expect(flow.previewMarkdown.value).toBe('second cv');
+  });
+
+  it('shows a preview error and retries on the next open', async () => {
+    vi.spyOn(matchApiClient, 'fetchCvPreview')
+      .mockResolvedValueOnce({ kind: 'error', message: 'Unable to read this CV.' })
+      .mockResolvedValueOnce({ kind: 'ok', markdown: '## EXPERIENCE' });
+    const flow = createMatchFlow();
+    flow.selectFile(pdfFile());
+
+    await flow.togglePreview();
+
+    expect(flow.isPreviewOpen.value).toBe(true);
+    expect(flow.previewError.value).toBe('Unable to read this CV.');
+    expect(flow.previewMarkdown.value).toBeNull();
+
+    await flow.togglePreview();
+    await flow.togglePreview();
+
+    expect(flow.previewError.value).toBeNull();
+    expect(flow.previewMarkdown.value).toBe('## EXPERIENCE');
+  });
+
   it('polls the ticket until it completes, then renders ranked results and updates the remaining count', async () => {
     vi.spyOn(matchApiClient, 'submitCvMatch').mockResolvedValueOnce({
       kind: 'accepted',
