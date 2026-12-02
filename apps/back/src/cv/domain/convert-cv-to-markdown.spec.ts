@@ -96,6 +96,28 @@ describe("anonymizeMarkdownCv", () => {
     expect(bareWww).not.toContain("www.jeandupont.dev");
   });
 
+  it("strips bare domain links without removing technology names like Node.js", () => {
+    const result = anonymizeMarkdownCv(
+      [
+        "Portfolio: linkedin.com/in/jeandupont",
+        "Site: jeandupont.dev",
+        "Stack: Node.js, TypeScript",
+      ].join("\n"),
+    );
+
+    expect(result).not.toContain("linkedin.com");
+    expect(result).not.toContain("jeandupont.dev");
+    expect(result).toContain("Node.js");
+    expect(result).toContain("TypeScript");
+  });
+
+  it("strips the +33 (0) French phone form", () => {
+    const result = anonymizeMarkdownCv("Tel: +33 (0)6 12 34 56 78");
+
+    expect(result).not.toContain("12 34 56 78");
+    expect(result).not.toMatch(/\(0\)/);
+  });
+
   it("drops a contact line entirely once every token on it has been stripped, leaving no stray separators", () => {
     const markdown = "Jean Dupont\n\njean.dupont@example.com | 06 12 34 56 78 | https://linkedin.com/in/jeandupont\n\nEXPERIENCE";
 

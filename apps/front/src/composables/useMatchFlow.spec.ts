@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { createMatchFlow } from './useMatchFlow.js';
 import * as matchApiClient from '../utils/match-api-client.js';
+import type { FetchCvPreviewResult } from '../utils/match-api-client.js';
 import type { ApiScoredJob } from '../types/match-api.js';
 
 function pdfFile(): File {
@@ -165,6 +166,33 @@ describe('createMatchFlow', () => {
 
     expect(flow.previewError.value).toBeNull();
     expect(flow.previewMarkdown.value).toBe('## EXPERIENCE');
+  });
+
+  it('does not issue a duplicate preview request when reopened while one is pending', async () => {
+    let resolvePreview: (result: FetchCvPreviewResult) => void = () => {};
+    const previewSpy = vi.spyOn(matchApiClient, 'fetchCvPreview').mockImplementation(
+      () =>
+        new Promise<FetchCvPreviewResult>((resolve) => {
+          resolvePreview = resolve;
+        })
+    );
+    const flow = createMatchFlow();
+    flow.selectFile(pdfFile());
+
+    const firstOpen = flow.togglePreview();
+    await flow.togglePreview();
+    const reopened = flow.togglePreview();
+
+    expect(previewSpy).toHaveBeenCalledTimes(1);
+    expect(flow.isPreviewOpen.value).toBe(true);
+    expect(flow.isPreviewLoading.value).toBe(true);
+
+    resolvePreview({ kind: 'ok', markdown: '## EXPERIENCE' });
+    await Promise.all([firstOpen, reopened]);
+
+    expect(flow.previewMarkdown.value).toBe('## EXPERIENCE');
+    expect(flow.isPreviewLoading.value).toBe(false);
+    expect(previewSpy).toHaveBeenCalledTimes(1);
   });
 
   it('polls the ticket until it completes, then renders ranked results and updates the remaining count', async () => {

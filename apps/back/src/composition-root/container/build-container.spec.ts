@@ -4,6 +4,7 @@ import { ExecuteFetchRunLifecycleUseCase } from "@fetch-runs/application/usecase
 import { ScoreMatchCandidatesUseCase } from "@scoring/application/usecases/score-match-candidates.usecase.js";
 import { FetchRunScheduler } from "@fetch-runs/infrastructure/adapters/input/scheduler/fetch-run-scheduler.js";
 import { PreviewCvTextUseCase } from "@cv/application/usecases/preview-cv-text.usecase.js";
+import { RedisPreviewRateLimiterAdapter } from "@rate-limiting/infrastructure/adapters/output/redis-preview-rate-limiter.adapter.js";
 import type { FetchRunsRepositoryPort } from "@fetch-runs/application/ports/fetch-runs-repository.port.js";
 import type { FetchSourcePort } from "@fetch-runs/application/ports/fetch-source.port.js";
 import type { AppConfig } from "../config.js";
@@ -61,6 +62,9 @@ describe("buildContainer", () => {
     ).toBeInstanceOf(ScoreMatchCandidatesUseCase);
     expect(container.get(TYPES.PreviewCvTextUseCase)).toBeInstanceOf(
       PreviewCvTextUseCase,
+    );
+    expect(container.get(TYPES.PreviewRateLimiter)).toBeInstanceOf(
+      RedisPreviewRateLimiterAdapter,
     );
   });
 

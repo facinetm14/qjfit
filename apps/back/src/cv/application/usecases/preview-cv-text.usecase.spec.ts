@@ -67,4 +67,14 @@ describe("PreviewCvTextUseCase", () => {
     ).rejects.toThrow();
     expect(extractor.calls).toHaveLength(0);
   });
+
+  it("rejects a CV with no readable text instead of returning empty markdown", async () => {
+    const usecase = new PreviewCvTextUseCase(
+      new FakeCvTextExtractor("   \n  "),
+    );
+
+    await expect(
+      usecase.execute({ cvFile: pdfFile() }),
+    ).rejects.toThrow("No readable text was found in this CV.");
+  });
 });

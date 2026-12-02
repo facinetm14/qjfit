@@ -33,17 +33,32 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
   const resetAt = ref<Date | null>(null);
   const errorMessage = ref<string | null>(null);
 
+  type PreviewLoad = { readonly file: File; readonly promise: Promise<void> };
+  let previewLoad: PreviewLoad | null = null;
+
   function clearPreview() {
     isPreviewOpen.value = false;
     previewMarkdown.value = null;
     isPreviewLoading.value = false;
     previewError.value = null;
+    previewLoad = null;
   }
 
   function selectFile(file: File | null) {
     selectedFile.value = file;
     fileError.value = file ? validateCvFile(file).error ?? null : null;
     clearPreview();
+  }
+
+  async function loadPreview(file: File): Promise<void> {
+    const result = await fetchCvPreview(file);
+    // Ignore a response that arrived after the visitor picked another file.
+    if (selectedFile.value !== file) return;
+    if (result.kind === 'ok') {
+      previewMarkdown.value = result.markdown;
+    } else {
+      previewError.value = result.message;
+    }
   }
 
   async function togglePreview() {
@@ -62,17 +77,22 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     // closing/reopening is instant and never re-parses the CV.
     if (previewMarkdown.value !== null) return;
 
+    // A close/reopen while the first parse is still in flight must join the
+    // existing request instead of starting a duplicate PDF/DOCX parse.
+    if (previewLoad) {
+      await previewLoad.promise;
+      return;
+    }
+
     isPreviewLoading.value = true;
+    const load: PreviewLoad = { file, promise: loadPreview(file) };
+    previewLoad = load;
     try {
-      const result = await fetchCvPreview(file);
-      // Ignore a response that arrived after the visitor picked another file.
-      if (selectedFile.value !== file) return;
-      if (result.kind === 'ok') {
-        previewMarkdown.value = result.markdown;
-      } else {
-        previewError.value = result.message;
-      }
+      await load.promise;
     } finally {
+      if (previewLoad === load) {
+        previewLoad = null;
+      }
       if (selectedFile.value === file) {
         isPreviewLoading.value = false;
       }

@@ -4,11 +4,13 @@ import type { Logger } from 'pino';
 import type { CreateMatchRequestUseCase } from '@match/application/usecases/create-match-request.usecase.js';
 import type { GetMatchTicketUseCase } from '@match/application/usecases/get-match-ticket.usecase.js';
 import type { PreviewCvTextUseCase } from '@cv/application/usecases/preview-cv-text.usecase.js';
+import type { PreviewRateLimiterPort } from '@rate-limiting/application/ports/preview-rate-limiter.port.js';
 import { createMatchRouter } from '@match/infrastructure/adapters/input/rest/match.controller.js';
 
 export interface AppDependencies {
   readonly createMatchRequestUseCase: CreateMatchRequestUseCase;
   readonly previewCvTextUseCase: PreviewCvTextUseCase;
+  readonly previewRateLimiter: PreviewRateLimiterPort;
   readonly getMatchTicketUseCase: GetMatchTicketUseCase;
 }
 
