@@ -21,6 +21,22 @@ Content-Type: application/pdf
 < ./fixtures/cv.pdf
 ------boundary--
 
+### Match - Preview the CV text that will be sent to the provider
+# Optional preview available once a PDF/DOCX is selected. Returns the exact
+# anonymized markdown the scoring provider will receive (emails, French phone
+# numbers and URLs stripped; the candidate's name/address may remain visible).
+# Does not run an analysis and does not consume the 2 requests/IP/day quota.
+# The CV is parsed in memory only.
+POST {{baseUrl}}/api/match/preview
+Content-Type: multipart/form-data; boundary=----boundary
+
+------boundary
+Content-Disposition: form-data; name="cv"; filename="cv.pdf"
+Content-Type: application/pdf
+
+< ./fixtures/cv.pdf
+------boundary--
+
 ### Match - Poll a match ticket
 # Does not count against the rate limit. 404 once the ticket's short TTL
 # (minutes) has expired or it never existed.

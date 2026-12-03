@@ -79,10 +79,21 @@ export function convertCvTextToMarkdown(text: string): string {
 // (needs NER/LLM assistance); see PRD §3.1's disclosure for what remains.
 const EMAIL_PATTERN = /[\w.+-]+@[\w-]+\.[\w.-]+/g;
 const URL_PATTERN = /\b(?:https?:\/\/|www\.)\S+/gi;
+// Bare domains (`linkedin.com/in/...`, `jeandupont.dev`) are common on CVs.
+// The TLD allowlist keeps technology names such as "Node.js" or "Vue.ts"
+// from being mistaken for links while covering the usual portfolio formats.
+const BARE_DOMAIN_PATTERN =
+  /\b(?:[a-z0-9-]+\.)+(?:com|fr|net|org|dev|io|ai|me|co|uk|de|be|ch|ca|eu|info|biz)(?![\w-]|\.[\w-])(?:\/[^\s|,;]*)?/gi;
+// These .NET skills are also valid hostnames. A scheme or path makes the
+// link explicit; a standalone name carries matching signal.
+const DOTNET_SKILL = /^(?:asp|vb|ado)\.net$/i;
+
 // French phone numbers: +33/0 followed by a non-zero digit, then four
 // groups of two digits, each optionally separated by a space/dot/dash —
-// covers "06 12 34 56 78", "01.23.45.67.89", "+33 6 12 34 56 78".
-const FRENCH_PHONE_PATTERN = /(?:\+33[\s.-]?|0)[1-9](?:[\s.-]?\d{2}){4}/g;
+// covers "06 12 34 56 78", "01.23.45.67.89", "+33 6 12 34 56 78" and
+// "+33 (0)6 12 34 56 78".
+const FRENCH_PHONE_PATTERN =
+  /(?:\+33[\s.-]?\(0\)[\s.-]?|\+33[\s.-]?|0)[1-9](?:[\s.-]?\d{2}){4}/g;
 
 // After stripping a token, a contact line like "email | phone | url" can
 // collapse to bare separator noise ("|  |") — drop the whole line rather
@@ -93,6 +104,7 @@ function stripPii(line: string): string {
   return line
     .replace(EMAIL_PATTERN, "")
     .replace(URL_PATTERN, "")
+    .replace(BARE_DOMAIN_PATTERN, (domain) => (DOTNET_SKILL.test(domain) ? domain : ""))
     .replace(FRENCH_PHONE_PATTERN, "");
 }
 

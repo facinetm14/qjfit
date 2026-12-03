@@ -59,6 +59,10 @@ export interface ApiCreateMatchResponse {
   readonly remaining: number;
 }
 
+export interface ApiCvPreviewResponse {
+  readonly markdown: string;
+}
+
 export interface ApiRateLimitExceededResponse {
   readonly error: string;
   readonly resetAt: string;

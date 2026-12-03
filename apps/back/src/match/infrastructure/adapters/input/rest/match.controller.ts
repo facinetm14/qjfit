@@ -2,6 +2,10 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import multer from "multer";
 import type { CreateMatchRequestUseCase } from "../../../../application/usecases/create-match-request.usecase.js";
 import type { GetMatchTicketUseCase } from "../../../../application/usecases/get-match-ticket.usecase.js";
+import type { PreviewCvTextUseCase } from "@cv/application/usecases/preview-cv-text.usecase.js";
+import type { PreviewRateLimiterPort } from "@rate-limiting/application/ports/preview-rate-limiter.port.js";
+import { PreviewRateLimitExceededError } from "@rate-limiting/domain/errors/preview-rate-limit-exceeded.error.js";
+import { EmptyCvTextError } from "@cv/domain/errors/empty-cv-text.error.js";
 import {
   CV_MAX_FILE_SIZE_BYTES,
   isCvMimeType,
@@ -13,6 +17,8 @@ import { MatchRateLimitExceededError } from "@rate-limiting/domain/errors/match-
 
 export interface MatchControllerDependencies {
   readonly createMatchRequestUseCase: CreateMatchRequestUseCase;
+  readonly previewCvTextUseCase: PreviewCvTextUseCase;
+  readonly previewRateLimiter: PreviewRateLimiterPort;
   readonly getMatchTicketUseCase: GetMatchTicketUseCase;
 }
 
@@ -30,6 +36,44 @@ const upload = multer({
 
 export function createMatchRouter(deps: MatchControllerDependencies): Router {
   const router = Router();
+
+  router.post(
+    "/preview",
+    async (req: Request, _res: Response, next: NextFunction) => {
+      try {
+        // Throttle before multer parses the upload: this bounds the cost of
+        // repeated PDF/DOCX extraction without touching the daily match quota.
+        const decision = await deps.previewRateLimiter.consume(
+          req.ip ?? "unknown",
+          new Date(),
+        );
+        if (!decision.allowed) {
+          throw new PreviewRateLimitExceededError(decision.resetAt);
+        }
+        next();
+      } catch (error) {
+        next(error);
+      }
+    },
+    upload.single("cv"),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        if (!req.file) {
+          res.status(400).json({ error: "A CV file is required." });
+          return;
+        }
+
+        const { markdown } = await deps.previewCvTextUseCase.execute({
+          cvFile: { buffer: req.file.buffer, mimeType: req.file.mimetype },
+        });
+
+        res.setHeader("Cache-Control", "no-store");
+        res.status(200).json({ markdown });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
 
   router.post(
     "/",
@@ -90,9 +134,18 @@ function matchErrorHandler(
   if (
     error instanceof UnsupportedCvFileTypeError ||
     error instanceof CvFileTooLargeError ||
-    error instanceof CvTitleSignalMissingError
+    error instanceof CvTitleSignalMissingError ||
+    error instanceof EmptyCvTextError
   ) {
     res.status(400).json({ error: error.message });
+    return;
+  }
+
+  if (error instanceof PreviewRateLimitExceededError) {
+    res.status(429).json({
+      error: error.message,
+      resetAt: error.resetAt.toISOString(),
+    });
     return;
   }
 

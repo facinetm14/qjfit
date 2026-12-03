@@ -1,9 +1,37 @@
-import type { ApiCreateMatchResponse, ApiMatchTicket, ApiRateLimitExceededResponse } from '../types/match-api.js';
+import type {
+  ApiCreateMatchResponse,
+  ApiCvPreviewResponse,
+  ApiMatchTicket,
+  ApiRateLimitExceededResponse
+} from '../types/match-api.js';
 
 export type SubmitCvMatchResult =
   | { readonly kind: 'accepted'; readonly response: ApiCreateMatchResponse }
   | { readonly kind: 'rate-limited'; readonly response: ApiRateLimitExceededResponse }
   | { readonly kind: 'error'; readonly message: string };
+
+export type FetchCvPreviewResult =
+  | { readonly kind: 'ok'; readonly markdown: string }
+  | { readonly kind: 'error'; readonly message: string };
+
+const PREVIEW_ERROR_MESSAGE = 'Unable to preview your CV text. Please try again.';
+
+export async function fetchCvPreview(file: File): Promise<FetchCvPreviewResult> {
+  const formData = new FormData();
+  formData.append('cv', file);
+
+  try {
+    const response = await fetch('/api/match/preview', { method: 'POST', body: formData });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as { error?: string };
+      return { kind: 'error', message: body.error ?? PREVIEW_ERROR_MESSAGE };
+    }
+    const body = (await response.json()) as ApiCvPreviewResponse;
+    return { kind: 'ok', markdown: body.markdown };
+  } catch {
+    return { kind: 'error', message: PREVIEW_ERROR_MESSAGE };
+  }
+}
 
 export async function submitCvMatch(file: File): Promise<SubmitCvMatchResult> {
   const formData = new FormData();
