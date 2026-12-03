@@ -10,8 +10,13 @@
         :file="flow.selectedFile.value"
         :file-error="flow.fileError.value"
         :pool-stats="flow.poolStats"
+        :is-preview-open="flow.isPreviewOpen.value"
+        :preview-markdown="flow.previewMarkdown.value"
+        :is-preview-loading="flow.isPreviewLoading.value"
+        :preview-error="flow.previewError.value"
         @cv-uploaded="flow.selectFile"
         @cv-submitted="flow.runCheck"
+        @cv-preview-toggled="flow.togglePreview"
       />
       <ScanningPanel v-else-if="flow.panel.value === 'scanning'" />
       <ResultsPanel

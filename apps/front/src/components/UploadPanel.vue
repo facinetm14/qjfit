@@ -64,6 +64,43 @@
         <p v-if="fileError" class="file-error" role="alert">{{ fileError }}</p>
 
         <button
+          v-if="file && !fileError"
+          type="button"
+          class="btn btn-ghost preview-toggle"
+          :aria-expanded="isPreviewOpen"
+          aria-controls="cv-text-preview"
+          @click="$emit(ClientEvents.CV_PREVIEW_TOGGLED)"
+        >
+          {{
+            isPreviewOpen
+              ? "Masquer le texte qui sera envoyé"
+              : "Voir le texte qui sera envoyé"
+          }}
+        </button>
+
+        <p v-if="isPreviewOpen && isPreviewLoading" class="preview-note">
+          Loading preview…
+        </p>
+        <p
+          v-else-if="isPreviewOpen && previewError"
+          class="file-error"
+          role="alert"
+        >
+          {{ previewError }}
+        </p>
+        <section
+          v-else-if="isPreviewOpen && previewMarkdown !== null"
+          id="cv-text-preview"
+          class="cv-preview"
+        >
+          <p class="preview-warning">
+            Emails, phone numbers and links are removed. Your name and address
+            may still be visible.
+          </p>
+          <pre>{{ previewMarkdown }}</pre>
+        </section>
+
+        <button
           class="btn btn-primary"
           :disabled="!file || !!fileError"
           @click="$emit(ClientEvents.CV_SUBMITTED)"
@@ -122,10 +159,19 @@ import type { PoolStats } from "../types/job.js";
 import { sourceLabel } from "../types/job.js";
 import { ClientEvents } from "../types/client-events.js";
 
-const props = defineProps<{ file: File | null; fileError: string | null; poolStats: PoolStats }>();
+const props = defineProps<{
+  file: File | null;
+  fileError: string | null;
+  poolStats: PoolStats;
+  isPreviewOpen: boolean;
+  previewMarkdown: string | null;
+  isPreviewLoading: boolean;
+  previewError: string | null;
+}>();
 const emit = defineEmits<{
   (e: typeof ClientEvents.CV_UPLOADED, file: File | null): void;
   (e: typeof ClientEvents.CV_SUBMITTED): void;
+  (e: typeof ClientEvents.CV_PREVIEW_TOGGLED): void;
 }>();
 
 const fileInputRef = ref<HTMLInputElement | null>(null);
@@ -249,6 +295,42 @@ function clearFile() {
   color: var(--score-low);
   font-size: 0.85rem;
   margin: var(--space-3) 0 0;
+}
+
+.preview-toggle {
+  display: block;
+  margin-top: var(--space-4);
+  font-size: 0.78rem;
+}
+.preview-note {
+  color: var(--dim-text);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  margin: var(--space-3) 0 0;
+}
+.cv-preview {
+  background: var(--ink-800);
+  border: 1px solid var(--ink-line);
+  border-radius: 4px;
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  text-align: left;
+}
+.preview-warning {
+  color: var(--dim-text);
+  font-size: 0.8rem;
+  margin: 0 0 var(--space-3);
+}
+.cv-preview pre {
+  color: var(--cream-text);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.55;
+  margin: 0;
+  max-height: 320px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .notice {

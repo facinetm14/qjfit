@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchMatchTicket, submitCvMatch } from './match-api-client.js';
+import { fetchCvPreview, fetchMatchTicket, submitCvMatch } from './match-api-client.js';
 import type { ApiScoredJob } from '../types/match-api.js';
 
 function jsonResponse(status: number, body: unknown) {
@@ -157,5 +157,58 @@ describe('fetchMatchTicket', () => {
     const result = await fetchMatchTicket('ticket-1');
 
     expect(result).toEqual({ kind: 'error' });
+  });
+});
+
+describe('fetchCvPreview', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('posts the CV as multipart form data to /api/match/preview', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(200, { markdown: '## EXPERIENCE' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchCvPreview(pdfFile());
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/match/preview');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeInstanceOf(FormData);
+    expect((init.body as FormData).get('cv')).toBeInstanceOf(File);
+  });
+
+  it('returns the exact markdown on 200', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(200, { markdown: '## EXPERIENCE\n\nBackend Engineer' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await fetchCvPreview(pdfFile());
+
+    expect(result).toEqual({ kind: 'ok', markdown: '## EXPERIENCE\n\nBackend Engineer' });
+  });
+
+  it('returns the server error message on a non-OK status', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(400, { error: 'Unsupported file type.' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await fetchCvPreview(pdfFile());
+
+    expect(result).toEqual({ kind: 'error', message: 'Unsupported file type.' });
+  });
+
+  it('falls back to a generic error message when the error body cannot be parsed', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      json: async () => {
+        throw new Error('not json');
+      }
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await fetchCvPreview(pdfFile());
+
+    expect(result).toEqual({ kind: 'error', message: 'Unable to preview your CV text. Please try again.' });
   });
 });

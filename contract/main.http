@@ -3,6 +3,18 @@
 ### Disponibilité du serveur
 GET {{baseUrl}}/health
 
+### Correspondance — prévisualiser le texte destiné à la notation
+# Renvoie le Markdown anonymisé sans consommer d’essai de correspondance.
+POST {{baseUrl}}/api/match/preview
+Content-Type: multipart/form-data; boundary=----boundary
+
+------boundary
+Content-Disposition: form-data; name="cv"; filename="minimal-cv.docx"
+Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document
+
+< ../apps/back/src/cv/infrastructure/adapters/output/cv-parsing/fixtures/minimal-cv.docx
+------boundary--
+
 ### Correspondance — déposer un CV de test (PDF ou DOCX, 5 Mo maximum)
 # Réponse 202 avec { ticketId, remaining }. Deux dépôts par IP et par jour.
 # Au-delà du quota, la réponse 429 indique l’heure de renouvellement (resetAt).

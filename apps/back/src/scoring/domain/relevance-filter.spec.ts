@@ -29,7 +29,7 @@ function buildJob(overrides: Partial<Job> = {}): Job {
     location: "Paris",
     contractType: "CDI",
     remotePolicy: "Full",
-    description: "We use TypeScript, PostgreSQL and Docker.",
+    description: "Maintain services using TypeScript, PostgreSQL and Docker.",
     url: "https://example.com/job-1",
     source: "france-travail",
     sourceJobId: "FT-1",
@@ -57,7 +57,7 @@ describe("computeRelevanceScore", () => {
       // matter once the title itself is unrelated.
       const unrelatedJob = buildJob({
         title: "Hospitality Officer H/F",
-        description: "Front desk duties. We recently moved offices via a Docker shipping container.",
+        description: "Duties: oversee reception. We recently moved offices via a Docker shipping container.",
       });
 
       expect(await score(cvContext, unrelatedJob)).toBe(0);
@@ -89,16 +89,36 @@ describe("computeRelevanceScore", () => {
 
     it("awards the (smaller) family-match weight for a same-family title that isn't an exact match", async () => {
       const cvContext = buildCvContext({ targetRole: "Full Stack Developer" });
-      const job = buildJob({ title: "Développeur Java Angular H/F", description: "desc" });
+      const job = buildJob({ title: "Développeur Java Angular H/F" });
 
       expect(await score(cvContext, job)).toBe(2);
     });
 
     it("still passes 'Développeur Full Stack' for a 'Full Stack Developer' CV via embedding similarity", async () => {
       const cvContext = buildCvContext({ targetRole: "Full Stack Developer" });
-      const job = buildJob({ title: "Développeur Full Stack", description: "desc" });
+      const job = buildJob({ title: "Développeur Full Stack" });
 
       expect(await score(cvContext, job)).toBe(2);
+    });
+
+    it("keeps recruiting duties relevant to a recruiting CV", async () => {
+      const cvContext = buildCvContext({ targetRole: "Recruteur IT" });
+      const job = buildJob({
+        title: "Recruteur IT - Développeurs Python",
+        description: "Vos missions : recruter et évaluer des développeurs Python.",
+      });
+
+      expect(await score(cvContext, job)).toBe(4);
+    });
+
+    it("keeps analysis work alongside a recruitment duty for a data analyst CV", async () => {
+      const cvContext = buildCvContext({ targetRole: "Data Analyst", techStack: ["Python"] });
+      const job = buildJob({
+        title: "Data Analyst",
+        description: "Vos missions : analyser des données en Python et recruter des analystes.",
+      });
+
+      expect(await score(cvContext, job)).toBe(5);
     });
   });
 
@@ -229,7 +249,7 @@ describe("filterRelevantJobs", () => {
     const familyMatch = buildJob({
       id: "family",
       title: "Développeur Backend H/F",
-      description: "We use Ruby on Rails.",
+      description: "Maintain Ruby on Rails applications.",
     });
 
     const result = await filterRelevantJobs(
