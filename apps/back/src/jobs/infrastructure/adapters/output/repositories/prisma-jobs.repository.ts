@@ -1,6 +1,7 @@
 import { inject, injectable } from "inversify";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { Job } from "@jobs/domain/job.entity.js";
+import { extractJobDescriptionEvidence } from "@jobs/domain/job-description-evidence.js";
 import type { NormalizedJobInput } from "@jobs/domain/normalized-job.entity.js";
 import type { JobsRepositoryPort } from "@jobs/application/ports/jobs-repository.port.js";
 import { toDomainJob } from "./job.mapper.js";
@@ -18,18 +19,9 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
   constructor(@inject(TYPES.PrismaClient) private readonly prisma: PrismaClient) {}
 
   async createIfNotExists(input: NormalizedJobInput): Promise<Job | null> {
-    const existing = await this.prisma.job.findFirst({
-      where: {
-        OR: [
-          { dedupKey: input.dedupKey },
-          ...(input.sourceJobId
-            ? [{ source: input.source, sourceJobId: input.sourceJobId }]
-            : []),
-        ],
-      },
-    });
-
+    const existing = await this.findDuplicate(input);
     if (existing) {
+      await this.enrichIfIncomplete(existing, input.description);
       return null;
     }
 
@@ -52,15 +44,59 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
 
       return toDomainJob(created);
     } catch (error) {
-      if (isUniqueConstraintViolation(error)) {
-        return null;
+      if (!isUniqueConstraintViolation(error)) {
+        throw error;
       }
-      throw error;
+      const winner = await this.findDuplicate(input);
+      if (winner) {
+        await this.enrichIfIncomplete(winner, input.description);
+      }
+      return null;
     }
   }
 
   async findMany(): Promise<readonly Job[]> {
     const records = await this.prisma.job.findMany();
     return records.map(toDomainJob);
+  }
+
+  private async findDuplicate(input: NormalizedJobInput) {
+    const duplicates = await this.prisma.job.findMany({
+      where: {
+        OR: [
+          { dedupKey: input.dedupKey },
+          ...(input.sourceJobId
+            ? [{ source: input.source, sourceJobId: input.sourceJobId }]
+            : []),
+        ],
+      },
+      select: { id: true, description: true, source: true, sourceJobId: true },
+      orderBy: { createdAt: "asc" },
+    });
+
+    // The source's own identifier takes precedence when a refreshed title
+    // also collides with another offer's deduplication key.
+    const sourceMatch = duplicates.find((job) =>
+      input.sourceJobId && job.source === input.source && job.sourceJobId === input.sourceJobId,
+    );
+    return sourceMatch ?? duplicates[0];
+  }
+
+  private async enrichIfIncomplete(
+    existing: Pick<Job, "id" | "description">,
+    description: string,
+  ): Promise<void> {
+    if (
+      extractJobDescriptionEvidence(existing.description).length > 0 ||
+      extractJobDescriptionEvidence(description).length === 0
+    ) {
+      return;
+    }
+
+    // Compare the description read above so a concurrent enrichment wins.
+    await this.prisma.job.updateMany({
+      where: { id: existing.id, description: existing.description },
+      data: { description },
+    });
   }
 }
