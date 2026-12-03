@@ -43,6 +43,10 @@ const envSchema = z.object({
   // (the full SCORING_CANDIDATE_LIMIT) so a match request costs a single
   // OpenRouter free-tier request instead of up to 5 — see ADR 0020.
   SCORING_BATCH_SIZE: z.coerce.number().int().min(1).default(50),
+  SCORING_SINGLE_BATCH: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
   // Real ScoringProviderPort adapter (issue #21, ADR 0020) — interim free
   // provider via OpenRouter, ahead of a later paid Claude-backed adapter.
   // No fallback provider, so this is hard-required at boot like the other

@@ -1,6 +1,6 @@
 import type { Job } from "@jobs/domain/job.entity.js";
 import type { ScoredJob } from "@scoring/domain/scored-job.entity.js";
-import type { MatchTicket } from "../../../../domain/match-ticket.entity.js";
+import type { CompletedMatchTicket, MatchTicket } from "../../../../domain/match-ticket.entity.js";
 
 type SerializedJob = Omit<Job, "fetchedAt"> & { readonly fetchedAt: string };
 type SerializedScoredJob = Omit<ScoredJob, "job"> & {
@@ -9,17 +9,16 @@ type SerializedScoredJob = Omit<ScoredJob, "job"> & {
 
 type SerializedMatchTicket =
   | { readonly id: string; readonly status: "pending"; readonly createdAt: string }
-  | {
-      readonly id: string;
-      readonly status: "completed";
+  | (Omit<CompletedMatchTicket, "createdAt" | "results"> & {
       readonly createdAt: string;
       readonly results: readonly SerializedScoredJob[];
-    }
+    })
   | {
       readonly id: string;
       readonly status: "failed";
       readonly createdAt: string;
       readonly error: string;
+      readonly remaining?: number;
     };
 
 function serializeScoredJob(scoredJob: ScoredJob): SerializedScoredJob {
@@ -44,11 +43,13 @@ export function serializeMatchTicket(ticket: MatchTicket): string {
       ...base,
       status: "completed",
       results: ticket.results.map(serializeScoredJob),
+      report: ticket.report,
+      remaining: ticket.remaining,
     });
   }
 
   if (ticket.status === "failed") {
-    return JSON.stringify({ ...base, status: "failed", error: ticket.error });
+    return JSON.stringify({ ...base, status: "failed", error: ticket.error, remaining: ticket.remaining });
   }
 
   return JSON.stringify({ ...base, status: "pending" });
@@ -59,11 +60,14 @@ export function deserializeMatchTicket(json: string): MatchTicket {
   const createdAt = new Date(record.createdAt);
 
   if (record.status === "completed") {
+    const { id, status, results, report, remaining } = record;
     return {
-      id: record.id,
-      status: "completed",
+      id,
+      status,
       createdAt,
-      results: record.results.map(deserializeScoredJob),
+      results: results.map(deserializeScoredJob),
+      ...(report === undefined ? {} : { report }),
+      ...(remaining === undefined ? {} : { remaining }),
     };
   }
 
@@ -73,6 +77,7 @@ export function deserializeMatchTicket(json: string): MatchTicket {
       status: "failed",
       createdAt,
       error: record.error,
+      ...(record.remaining === undefined ? {} : { remaining: record.remaining }),
     };
   }
 

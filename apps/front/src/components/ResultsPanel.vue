@@ -1,10 +1,33 @@
 <template>
-  <section>
+  <section v-if="report?.sent === 0" class="empty-state" lang="fr">
+    <h1 class="headline">Aucune offre envoyée</h1>
+    <p>Ajustez vos critères, puis réessayez.</p>
+    <p v-if="attemptReturned">Votre essai est conservé.</p>
+    <button class="btn btn-primary" type="button" @click="$emit('retry')">
+      Revenir au dépôt du CV
+    </button>
+  </section>
+
+  <section v-else>
     <p class="eyebrow">Match complete</p>
     <h1 class="headline" style="font-size: clamp(1.8rem, 3vw + 1rem, 2.6rem)">Your shortlist.</h1>
 
     <div class="results-top">
-      <div class="results-count"><b>{{ filteredJobs.length }}</b> of {{ poolTotal }} roles matched</div>
+      <div class="results-count" v-if="report" lang="fr">
+        <p v-if="report.evaluated === report.sent">
+          {{ report.evaluated }} {{ report.evaluated === 1 ? 'offre analysée' : 'offres analysées' }}
+          sur {{ report.eligible }} {{ report.eligible === 1 ? 'admissible' : 'admissibles' }}
+        </p>
+        <template v-else>
+          <p>
+            {{ report.evaluated }} {{ report.evaluated === 1 ? 'offre évaluée' : 'offres évaluées' }} sur {{ report.sent }}
+          </p>
+          <p>{{ report.sent }} offres envoyées sur {{ report.eligible }} admissibles</p>
+        </template>
+      </div>
+      <div v-if="!report || filteredJobs.length !== jobs.length" class="results-count">
+        <b>{{ filteredJobs.length }}</b> of {{ jobs.length }} roles shown
+      </div>
       <div class="spacer" />
       <select class="sort-select" v-model="sortOrder" aria-label="Sort results">
         <option value="score">Sort: score, high → low</option>
@@ -49,8 +72,16 @@ import { useJobFilters } from '../composables/useJobFilters.js';
 import { jobsToCsv } from '../utils/export-csv.js';
 import { downloadCsv } from '../utils/download-csv.js';
 import type { MatchedJob } from '../types/job.js';
+import type { ApiScoringReport } from '../types/match-api.js';
 
-const props = defineProps<{ jobs: readonly MatchedJob[]; poolTotal: number }>();
+interface Props {
+  jobs: readonly MatchedJob[];
+  report?: ApiScoringReport | undefined;
+  attemptReturned: boolean;
+}
+
+const props = defineProps<Props>();
+defineEmits<{ retry: [] }>();
 
 const jobsRef = toRef(props, 'jobs');
 const {
@@ -131,6 +162,9 @@ function exportCsv() {
   text-align: center;
   padding: var(--space-8) 0;
   color: var(--dim-text);
+}
+.empty-state .headline {
+  margin-inline: auto;
 }
 .empty-state .n {
   font-family: var(--font-mono);

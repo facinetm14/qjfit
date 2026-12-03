@@ -4,10 +4,12 @@ import { ExecuteFetchRunLifecycleUseCase } from "@fetch-runs/application/usecase
 import { ScoreMatchCandidatesUseCase } from "@scoring/application/usecases/score-match-candidates.usecase.js";
 import { FetchRunScheduler } from "@fetch-runs/infrastructure/adapters/input/scheduler/fetch-run-scheduler.js";
 import { PreviewCvTextUseCase } from "@cv/application/usecases/preview-cv-text.usecase.js";
-import { RedisPreviewRateLimiterAdapter } from "@rate-limiting/infrastructure/adapters/output/redis-preview-rate-limiter.adapter.js";
+import { RedisCvUploadRateLimiterAdapter } from "@rate-limiting/infrastructure/adapters/output/redis-cv-upload-rate-limiter.adapter.js";
 import type { FetchRunsRepositoryPort } from "@fetch-runs/application/ports/fetch-runs-repository.port.js";
 import type { FetchSourcePort } from "@fetch-runs/application/ports/fetch-source.port.js";
-import type { AppConfig } from "../config.js";
+import type { Job } from "@jobs/domain/job.entity.js";
+import type { ScoringProviderPort } from "@scoring/application/ports/scoring-provider.port.js";
+import { loadConfig, type AppConfig } from "../config.js";
 import { TYPES } from "./types.js";
 
 function buildConfig(): AppConfig {
@@ -29,6 +31,7 @@ function buildConfig(): AppConfig {
     SCORING_DECAY_DAYS: 14,
     ROLE_SIMILARITY_THRESHOLD: 0.25,
     SCORING_BATCH_SIZE: 50,
+    SCORING_SINGLE_BATCH: false,
     OPENROUTER_API_KEY: "test-key",
     OPENROUTER_MODEL: "minimax/minimax-m3:free",
     OPENROUTER_BASE_URL: "https://openrouter.ai/api/v1",
@@ -43,6 +46,55 @@ function buildLogger() {
 }
 
 describe("buildContainer", () => {
+  it("sends the first 50 of 80 eligible offers in one call on the public deployment", async () => {
+    const config = loadConfig({
+      DATABASE_URL: "postgresql://QJFit:password@db:5432/QJFit",
+      REDIS_URL: "redis://localhost:6379",
+      PORT: "3000",
+      CORS_ORIGIN: "http://localhost:5173",
+      OPENROUTER_API_KEY: "test-key",
+      SCORING_CANDIDATE_LIMIT: "80",
+      SCORING_BATCH_SIZE: "50",
+      SCORING_SINGLE_BATCH: "true",
+    });
+    const jobs: readonly Job[] = Array.from({ length: 80 }, (_, index) => ({
+      id: `job-${index}`,
+      title: "Backend Engineer",
+      company: "Acme",
+      location: "Paris",
+      contractType: "CDI",
+      remotePolicy: "Full",
+      description: "Build APIs using TypeScript.",
+      url: `https://example.com/job-${index}`,
+      source: "france-travail",
+      sourceJobId: `FT-${index}`,
+      dedupKey: `dedup-${index}`,
+      fetchedAt: new Date(Date.UTC(2026, 6, 1, 0, index)),
+    }));
+    const scoreBatch = jest.fn(async (_cvMarkdown: string, _jobs: readonly Job[]) => []);
+    const container = buildContainer(config, buildLogger());
+    container.rebind<ScoringProviderPort>(TYPES.ScoringProvider).toConstantValue({ scoreBatch });
+
+    const scoring = await container.get<ScoreMatchCandidatesUseCase>(TYPES.ScoreMatchCandidatesUseCase).execute({
+      cvContext: {
+        targetRole: null,
+        techStack: ["TypeScript"],
+        seniority: null,
+        location: null,
+        excludedKeywords: [],
+        contractTypes: [],
+        salaryFloor: null,
+      },
+      cvMarkdown: "## EXPERIENCE",
+      jobs,
+      now: new Date("2026-07-24T00:00:00.000Z"),
+    });
+
+    expect(scoring.report).toEqual({ eligible: 80, sent: 50, evaluated: 0 });
+    expect(scoreBatch).toHaveBeenCalledTimes(1);
+    expect(scoreBatch.mock.calls[0]?.[1]).toEqual([...jobs].reverse().slice(0, 50));
+  });
+
   it("wires the fetch-run scheduler with its full dependency graph", () => {
     const container = buildContainer(buildConfig(), buildLogger());
 
@@ -63,8 +115,8 @@ describe("buildContainer", () => {
     expect(container.get(TYPES.PreviewCvTextUseCase)).toBeInstanceOf(
       PreviewCvTextUseCase,
     );
-    expect(container.get(TYPES.PreviewRateLimiter)).toBeInstanceOf(
-      RedisPreviewRateLimiterAdapter,
+    expect(container.get(TYPES.CvUploadRateLimiter)).toBeInstanceOf(
+      RedisCvUploadRateLimiterAdapter,
     );
   });
 

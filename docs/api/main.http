@@ -5,10 +5,12 @@
 GET {{baseUrl}}/health
 
 ### Match - Upload a CV (PDF or DOCX, 5MB max)
-# Returns 202 with an opaque ticket id and the post-consumption remaining
-# request count for today: { ticketId, remaining }. Rate-limited to 2
-# requests/IP/day (429 with a resetAt timestamp once exceeded); parses the
-# CV in memory and never persists it — see ADR 0016 §2, §4.
+# Returns 202 with an opaque ticket id and today's remaining attempt count
+# after reservation: { ticketId, remaining }. Each IP has 2 attempts per day.
+# A request with no attempt available returns 429 with a resetAt timestamp.
+# Rapid match uploads use a separate per-IP limit before parsing the CV.
+# A short-window 429 includes code: "MATCH_UPLOAD_RATE_LIMIT" and resetAt.
+# The CV is parsed in memory — see ADR 0016 §2, §4.
 # 400 if the CV states neither a recognizable job title nor any tech-stack
 # keyword (issue #24) — there is no signal to search/score against.
 POST {{baseUrl}}/api/match
@@ -43,11 +45,14 @@ Content-Type: application/pdf
 #
 # { status: "pending" }
 # { status: "completed", results: [{ job: {...}, score, summary, matchReasons,
-#     missingSkills, seniorityFit, redFlags, rankingScore }, ...] }
+#     missingSkills, seniorityFit, redFlags, rankingScore }, ...],
+#   report: { eligible, sent, evaluated } }
+# eligible counts offers before the scoring limit, sent counts those sent to
+# the provider, and evaluated counts offers with one valid result. Tickets
+# written before scoring reports were introduced can omit report.
 # { status: "failed", error }
-#
-# `score`/`summary`/`matchReasons`/`missingSkills` are placeholder values from
-# StubScoringProviderAdapter until the real LLM scoring step lands (issue #5,
-# ADR 0017) — see that ADR before treating them as genuine match reasoning.
+# A terminal ticket includes remaining after returning a reserved attempt.
+# No sent offers completes with report.sent = 0. No valid results after dispatch
+# fails with a provider outage message. Partial results consume one attempt.
 @ticketId = replace-with-a-real-ticket-id
 GET {{baseUrl}}/api/match/{{ticketId}}

@@ -1,3 +1,5 @@
+import { Container } from "inversify";
+import { TYPES } from "@composition-root/container/types.js";
 import { OpenRouterScoringProviderAdapter } from "./openrouter-scoring-provider.adapter.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 
@@ -36,12 +38,15 @@ function chatCompletionResponse(content: string): FetchResponse {
 }
 
 function buildAdapter(fetcher: jest.Mock): OpenRouterScoringProviderAdapter {
-  return new OpenRouterScoringProviderAdapter({
-    apiKey: "test-key",
-    model: "minimax/minimax-m3:free",
-    baseUrl: "https://openrouter.ai/api/v1",
-    fetcher: fetcher as never,
-  });
+  return new OpenRouterScoringProviderAdapter(
+    {
+      apiKey: "test-key",
+      model: "minimax/minimax-m3:free",
+      baseUrl: "https://openrouter.ai/api/v1",
+      fetcher: fetcher as never,
+    },
+    { info: jest.fn() },
+  );
 }
 
 const scoreResultPayload = [
@@ -119,6 +124,40 @@ describe("OpenRouterScoringProviderAdapter", () => {
     );
     const adapter = buildAdapter(fetcher);
 
+    await expect(adapter.scoreBatch("cv", [job("job-1")])).rejects.toThrow(
+      "OpenRouter response content is not valid JSON",
+    );
+  });
+
+  it("records the billed cost even when the response yields no usable scores", async () => {
+    const info = jest.fn();
+    const container = new Container();
+    container.bind(TYPES.Logger).toConstantValue({ info });
+    container.bind(TYPES.OpenRouterScoringProviderAdapterOptions).toConstantValue({
+      apiKey: "test-key",
+      model: "openai/gpt-4",
+      baseUrl: "https://openrouter.ai/api/v1",
+      // https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion
+      fetcher: async (): Promise<FetchResponse> => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: "chatcmpl-123",
+          model: "openai/gpt-4",
+          choices: [{ message: { content: "Unexpected result instead of a score array." } }],
+          usage: { prompt_tokens: 10, completion_tokens: 15, total_tokens: 25, cost: 0.0012 },
+        }),
+      }),
+    });
+    container.bind(OpenRouterScoringProviderAdapter).toSelf();
+    const adapter = container.get(OpenRouterScoringProviderAdapter);
+
     await expect(adapter.scoreBatch("cv", [job("job-1")])).rejects.toThrow();
+
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(info).toHaveBeenCalledWith(
+      { generationId: "chatcmpl-123", model: "openai/gpt-4", costCredits: 0.0012 },
+      "OpenRouter scoring usage",
+    );
   });
 });

@@ -48,12 +48,13 @@ describe("match-ticket JSON mapping", () => {
     expect(deserialized).toEqual(ticket);
   });
 
-  it("round-trips a completed ticket, reviving job dates within each result", () => {
+  it("round-trips a completed ticket with its report and job dates", () => {
     const ticket: MatchTicket = {
       id: "ticket-1",
       status: "completed",
       createdAt: new Date("2026-07-24T10:00:00.000Z"),
       results: [buildScoredJob()],
+      report: { eligible: 80, sent: 50, evaluated: 1 },
     };
 
     const deserialized = deserializeMatchTicket(serializeMatchTicket(ticket));
@@ -63,6 +64,17 @@ describe("match-ticket JSON mapping", () => {
       deserialized?.status === "completed" &&
         deserialized.results[0]?.job.fetchedAt,
     ).toBeInstanceOf(Date);
+  });
+
+  it("reads completed tickets stored before reports were added", () => {
+    const record = '{"id":"ticket-1","status":"completed","createdAt":"2026-07-24T10:00:00.000Z","results":[]}';
+
+    expect(deserializeMatchTicket(record)).toStrictEqual({
+      id: "ticket-1",
+      status: "completed",
+      createdAt: new Date("2026-07-24T10:00:00.000Z"),
+      results: [],
+    });
   });
 
   it("round-trips a failed ticket", () => {

@@ -2,14 +2,22 @@
   <section>
     <div class="error-box">
       <div class="error-stamp">SOMETHING WENT WRONG</div>
-      <p>{{ message }}</p>
+      <p>
+        {{ message }}
+        <span v-if="attemptReturned" lang="fr">Votre essai vous a été rendu.</span>
+      </p>
       <button class="btn btn-primary" @click="$emit('retry')">Try again</button>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-defineProps<{ message: string }>();
+interface Props {
+  message: string;
+  attemptReturned: boolean;
+}
+
+defineProps<Props>();
 defineEmits<{ (e: 'retry'): void }>();
 </script>
 

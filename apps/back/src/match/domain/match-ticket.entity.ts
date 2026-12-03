@@ -1,4 +1,4 @@
-import type { ScoredJob } from "@scoring/domain/scored-job.entity.js";
+import type { ScoredJob, ScoringReport } from "@scoring/domain/scored-job.entity.js";
 
 export interface PendingMatchTicket {
   readonly id: string;
@@ -11,6 +11,8 @@ export interface CompletedMatchTicket {
   readonly status: "completed";
   readonly createdAt: Date;
   readonly results: readonly ScoredJob[];
+  readonly report?: ScoringReport;
+  readonly remaining?: number;
 }
 
 export interface FailedMatchTicket {
@@ -18,6 +20,7 @@ export interface FailedMatchTicket {
   readonly status: "failed";
   readonly createdAt: Date;
   readonly error: string;
+  readonly remaining?: number;
 }
 
 export type MatchTicket =

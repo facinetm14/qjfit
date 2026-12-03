@@ -1,4 +1,6 @@
 import { inject, injectable } from "inversify";
+import type { Logger } from "pino";
+import { z } from "zod";
 import type { ScoringProviderPort } from "../../../application/ports/scoring-provider.port.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import { TYPES } from "@composition-root/container/types.js";
@@ -21,6 +23,12 @@ type Fetcher = (
 // PRD §3.4's stated bound on how much of a job description feeds scoring —
 // no upstream truncation exists yet, so it's applied here defensively.
 const MAX_DESCRIPTION_CHARS = 2000;
+
+const usageSchema = z.object({
+  id: z.string(),
+  model: z.string(),
+  usage: z.object({ cost: z.number().finite().nonnegative() }),
+});
 
 // The chosen free model has no `structured_outputs` support, so JSON
 // correctness rests on this prompt (few-shot) plus the caller's existing
@@ -87,7 +95,12 @@ function buildUserMessage(cvMarkdown: string, jobs: readonly Job[]): string {
 function extractJsonArray(content: string): unknown {
   const fenced = /```(?:json)?\s*([\s\S]*?)\s*```/.exec(content);
   const jsonText = fenced ? (fenced[1] ?? content) : content;
-  return JSON.parse(jsonText);
+  try {
+    return JSON.parse(jsonText);
+  } catch {
+    // JSON.parse can include model-generated text in its error message.
+    throw new Error("OpenRouter response content is not valid JSON");
+  }
 }
 
 export interface OpenRouterScoringProviderAdapterOptions {
@@ -102,6 +115,7 @@ export class OpenRouterScoringProviderAdapter implements ScoringProviderPort {
   constructor(
     @inject(TYPES.OpenRouterScoringProviderAdapterOptions)
     private readonly options: OpenRouterScoringProviderAdapterOptions,
+    @inject(TYPES.Logger) private readonly logger: Pick<Logger, "info">,
   ) {}
 
   async scoreBatch(cvMarkdown: string, jobs: readonly Job[]): Promise<readonly unknown[]> {
@@ -127,6 +141,19 @@ export class OpenRouterScoringProviderAdapter implements ScoringProviderPort {
     }
 
     const payload = await response.json();
+    // A provider charge can outlive a visitor's refunded attempt.
+    const usage = usageSchema.safeParse(payload);
+    if (usage.success) {
+      this.logger.info(
+        {
+          generationId: usage.data.id,
+          model: usage.data.model,
+          costCredits: usage.data.usage.cost,
+        },
+        "OpenRouter scoring usage",
+      );
+    }
+
     const content = (payload as { choices?: { message?: { content?: string } }[] })
       .choices?.[0]?.message?.content;
     if (typeof content !== "string") {

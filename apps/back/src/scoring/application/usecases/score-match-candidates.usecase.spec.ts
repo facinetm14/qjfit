@@ -207,7 +207,7 @@ describe("ScoreMatchCandidatesUseCase", () => {
       { ...SINGLE_BATCH_OPTIONS, candidateLimit: 1 },
     );
 
-    const results = await useCase.execute({
+    const { results } = await useCase.execute({
       cvContext: buildCvContext({ targetRole: "Backend Engineer", techStack: [] }),
       cvMarkdown: "Backend Engineer",
       jobs: [incomplete, eligible],
@@ -284,7 +284,7 @@ describe("ScoreMatchCandidatesUseCase", () => {
       SINGLE_BATCH_OPTIONS,
     );
 
-    const results = await useCase.execute({
+    const { results } = await useCase.execute({
       cvContext: buildCvContext(),
       cvMarkdown: "## EXPERIENCE",
       jobs: [good, bad],
@@ -313,7 +313,7 @@ describe("ScoreMatchCandidatesUseCase", () => {
       SINGLE_BATCH_OPTIONS,
     );
 
-    const results = await useCase.execute({
+    const { results } = await useCase.execute({
       cvContext: buildCvContext(),
       cvMarkdown: "## EXPERIENCE",
       jobs: [good, bad],
@@ -338,7 +338,7 @@ describe("ScoreMatchCandidatesUseCase", () => {
       SINGLE_BATCH_OPTIONS,
     );
 
-    const results = await useCase.execute({
+    const { results } = await useCase.execute({
       cvContext: buildCvContext(),
       cvMarkdown: "## EXPERIENCE",
       jobs: [job],
@@ -370,7 +370,7 @@ describe("ScoreMatchCandidatesUseCase", () => {
       SINGLE_BATCH_OPTIONS,
     );
 
-    const results = await useCase.execute({
+    const { results } = await useCase.execute({
       cvContext: buildCvContext(),
       cvMarkdown: "## EXPERIENCE",
       jobs: [oldHighScore, recentLowScore],

@@ -4,8 +4,8 @@ import { createApp, type AppDependencies } from "./app.js";
 import { CreateMatchRequestUseCase } from "@match/application/usecases/create-match-request.usecase.js";
 import { GetMatchTicketUseCase } from "@match/application/usecases/get-match-ticket.usecase.js";
 import { PreviewCvTextUseCase } from "@cv/application/usecases/preview-cv-text.usecase.js";
-import type { RateLimiterPort } from "@rate-limiting/application/ports/rate-limiter.port.js";
-import type { PreviewRateLimiterPort } from "@rate-limiting/application/ports/preview-rate-limiter.port.js";
+import type { MatchAttemptDecision, RateLimiterPort } from "@rate-limiting/application/ports/rate-limiter.port.js";
+import type { CvUploadRateLimiterPort } from "@rate-limiting/application/ports/cv-upload-rate-limiter.port.js";
 import type { RateLimitDecision } from "@rate-limiting/domain/rate-limit-decision.entity.js";
 import type {
   CvFile,
@@ -16,7 +16,7 @@ import type { JobsRepositoryPort } from "@jobs/application/ports/jobs-repository
 import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import type { MatchTicket } from "@match/domain/match-ticket.entity.js";
-import type { ScoredJob } from "@scoring/domain/scored-job.entity.js";
+import type { MatchScoringResult, ScoredJob } from "@scoring/domain/scored-job.entity.js";
 import {
   ScoreMatchCandidatesUseCase,
   type ScoreMatchCandidatesInput,
@@ -30,7 +30,8 @@ import type {
 import { StubEmbeddingProviderAdapter } from "@scoring/infrastructure/adapters/output/embedding/stub-embedding-provider.adapter.js";
 import {
   MAX_MATCH_REQUESTS_PER_DAY,
-  MAX_PREVIEW_REQUESTS_PER_MINUTE,
+  MAX_CV_UPLOADS_PER_MINUTE,
+  type CvUploadPurpose,
 } from "@rate-limiting/domain/rate-limit-policy.js";
 
 const canBindLocalPort = process.env.ALLOW_LOCAL_BIND === "1";
@@ -40,31 +41,39 @@ class FakeRateLimiter implements RateLimiterPort {
   private readonly countsByIp = new Map<string, number>();
   calls: string[] = [];
 
-  async consume(ip: string): Promise<RateLimitDecision> {
+  async reserve(ip: string): Promise<MatchAttemptDecision> {
     this.calls.push(ip);
     const count = (this.countsByIp.get(ip) ?? 0) + 1;
+    const resetAt = new Date("2026-07-25T00:00:00.000Z");
+    if (count > MAX_MATCH_REQUESTS_PER_DAY) return { allowed: false, remaining: 0, resetAt };
+
     this.countsByIp.set(ip, count);
     return {
-      allowed: count <= MAX_MATCH_REQUESTS_PER_DAY,
-      remaining: Math.max(0, MAX_MATCH_REQUESTS_PER_DAY - count),
-      resetAt: new Date("2026-07-25T00:00:00.000Z"),
+      allowed: true,
+      remaining: MAX_MATCH_REQUESTS_PER_DAY - count,
+      resetAt,
+      refund: async () => {
+        const updated = (this.countsByIp.get(ip) ?? 0) - 1;
+        this.countsByIp.set(ip, updated);
+        return MAX_MATCH_REQUESTS_PER_DAY - updated;
+      },
     };
   }
 }
 
-class FakePreviewRateLimiter implements PreviewRateLimiterPort {
-  calls: string[] = [];
+class FakeCvUploadRateLimiter implements CvUploadRateLimiterPort {
+  calls: CvUploadPurpose[] = [];
 
   constructor(
     private readonly allowed = true,
     private readonly resetAt = new Date("2026-07-24T10:01:00.000Z"),
   ) {}
 
-  async consume(ip: string): Promise<RateLimitDecision> {
-    this.calls.push(ip);
+  async consume(purpose: CvUploadPurpose): Promise<RateLimitDecision> {
+    this.calls.push(purpose);
     return {
       allowed: this.allowed,
-      remaining: this.allowed ? MAX_PREVIEW_REQUESTS_PER_MINUTE - 1 : 0,
+      remaining: this.allowed ? MAX_CV_UPLOADS_PER_MINUTE - 1 : 0,
       resetAt: this.resetAt,
     };
   }
@@ -90,18 +99,19 @@ class FakeMatchTicketStore implements MatchTicketStorePort {
     this.tickets.set(id, { id, status: "pending", createdAt });
   }
 
-  async markCompleted(id: string, results: readonly ScoredJob[]): Promise<void> {
+  async markCompleted(id: string, scoring: MatchScoringResult, remaining?: number): Promise<void> {
     const existing = this.tickets.get(id);
     if (!existing) return;
     this.tickets.set(id, {
       id,
       status: "completed",
       createdAt: existing.createdAt,
-      results,
+      ...scoring,
+      ...(remaining === undefined ? {} : { remaining }),
     });
   }
 
-  async markFailed(id: string, error: string): Promise<void> {
+  async markFailed(id: string, error: string, remaining?: number): Promise<void> {
     const existing = this.tickets.get(id);
     if (!existing) return;
     this.tickets.set(id, {
@@ -109,6 +119,7 @@ class FakeMatchTicketStore implements MatchTicketStorePort {
       status: "failed",
       createdAt: existing.createdAt,
       error,
+      ...(remaining === undefined ? {} : { remaining }),
     });
   }
 
@@ -132,9 +143,9 @@ class FakeJobsRepository implements JobsRepositoryPort {
 class FakeScoreMatchCandidates implements ScoreMatchCandidatesPort {
   calls: ScoreMatchCandidatesInput[] = [];
 
-  async execute(input: ScoreMatchCandidatesInput): Promise<readonly ScoredJob[]> {
+  async execute(input: ScoreMatchCandidatesInput): Promise<MatchScoringResult> {
     this.calls.push(input);
-    return input.jobs.map((job) => ({
+    const results: readonly ScoredJob[] = input.jobs.map((job) => ({
       job,
       score: 80,
       summary: "Good match",
@@ -144,6 +155,10 @@ class FakeScoreMatchCandidates implements ScoreMatchCandidatesPort {
       redFlags: [],
       rankingScore: 80,
     }));
+    return {
+      results,
+      report: { eligible: input.jobs.length, sent: input.jobs.length, evaluated: results.length },
+    };
   }
 }
 
@@ -185,15 +200,15 @@ function flushMicrotasks(): Promise<void> {
 
 function buildDeps(overrides: {
   rateLimiter?: RateLimiterPort;
-  previewRateLimiter?: PreviewRateLimiterPort;
+  cvUploadRateLimiter?: CvUploadRateLimiterPort;
   jobs?: readonly Job[];
   matchTicketStore?: MatchTicketStorePort;
   scoreMatchCandidates?: ScoreMatchCandidatesPort;
   cvTextExtractor?: CvTextExtractorPort;
 } = {}): AppDependencies {
   const rateLimiter = overrides.rateLimiter ?? new FakeRateLimiter();
-  const previewRateLimiter =
-    overrides.previewRateLimiter ?? new FakePreviewRateLimiter();
+  const cvUploadRateLimiter =
+    overrides.cvUploadRateLimiter ?? new FakeCvUploadRateLimiter();
   const matchTicketStore = overrides.matchTicketStore ?? new FakeMatchTicketStore();
   const jobsRepository = new FakeJobsRepository(overrides.jobs ?? [buildJob()]);
   const cvTextExtractor = overrides.cvTextExtractor ?? new FakeCvTextExtractor();
@@ -209,7 +224,7 @@ function buildDeps(overrides: {
       new FakeLogger(),
     ),
     previewCvTextUseCase: new PreviewCvTextUseCase(cvTextExtractor),
-    previewRateLimiter,
+    cvUploadRateLimiter,
     getMatchTicketUseCase: new GetMatchTicketUseCase(matchTicketStore),
   };
 }
@@ -283,10 +298,51 @@ describe("createApp", () => {
       );
     });
 
+    maybeIt.each([
+      {
+        jobs: [],
+        expected: { status: "completed", report: { eligible: 0, sent: 0, evaluated: 0 } },
+      },
+      {
+        jobs: [buildJob()],
+        expected: {
+          status: "failed",
+          error: "The scoring provider is unavailable. Please try again.",
+        },
+      },
+    ])("returns an attempt on a $expected.status ticket without results", async ({ jobs, expected }) => {
+      const scoreMatchCandidates: ScoreMatchCandidatesPort = {
+        async execute() {
+          return {
+            results: [],
+            report: { eligible: jobs.length, sent: jobs.length, evaluated: 0 },
+          };
+        },
+      };
+      const app = createApp(pino({ enabled: false }), buildDeps({ jobs, scoreMatchCandidates }));
+      const upload = () =>
+        request(app)
+          .post("/api/match")
+          .attach("cv", Buffer.from("%PDF-1.4 fake cv"), {
+            filename: "cv.pdf",
+            contentType: "application/pdf",
+          });
+
+      const first = await upload();
+      expect(first.status).toBe(202);
+      await flushMicrotasks();
+      const ticket = await request(app).get(`/api/match/${first.body.ticketId}`);
+      expect(ticket.body).toMatchObject({ ...expected, remaining: MAX_MATCH_REQUESTS_PER_DAY });
+
+      const next = await upload();
+      expect(next.status).toBe(202);
+      expect(next.body.remaining).toBe(first.body.remaining);
+    });
+
     it("previews the exact provider markdown without consuming a daily attempt", async () => {
       const logger = pino({ enabled: false });
       const rateLimiter = new FakeRateLimiter();
-      const previewRateLimiter = new FakePreviewRateLimiter();
+      const cvUploadRateLimiter = new FakeCvUploadRateLimiter();
       const cvTextExtractor = new FakeCvTextExtractor(
         [
           "Jean Dupont",
@@ -302,7 +358,7 @@ describe("createApp", () => {
         logger,
         buildDeps({
           rateLimiter,
-          previewRateLimiter,
+          cvUploadRateLimiter,
           cvTextExtractor,
           scoreMatchCandidates,
         }),
@@ -329,7 +385,7 @@ describe("createApp", () => {
       // Opening/closing the preview is not an analysis: no daily match quota
       // is consumed, and the CV itself is never persisted.
       expect(rateLimiter.calls).toHaveLength(0);
-      expect(previewRateLimiter.calls).toHaveLength(1);
+      expect(cvUploadRateLimiter.calls).toEqual(["preview"]);
 
       await request(app)
         .post("/api/match")
@@ -383,14 +439,14 @@ describe("createApp", () => {
     it("throttles repeated previews independently of the daily match quota", async () => {
       const logger = pino({ enabled: false });
       const rateLimiter = new FakeRateLimiter();
-      const previewRateLimiter = new FakePreviewRateLimiter(
+      const cvUploadRateLimiter = new FakeCvUploadRateLimiter(
         false,
         new Date("2026-07-24T10:01:00.000Z"),
       );
       const cvTextExtractor = new FakeCvTextExtractor();
       const app = createApp(
         logger,
-        buildDeps({ rateLimiter, previewRateLimiter, cvTextExtractor }),
+        buildDeps({ rateLimiter, cvUploadRateLimiter, cvTextExtractor }),
       );
 
       const response = await request(app)
@@ -405,14 +461,42 @@ describe("createApp", () => {
         error: "Too many CV preview requests. Please try again shortly.",
         resetAt: "2026-07-24T10:01:00.000Z",
       });
-      expect(previewRateLimiter.calls).toHaveLength(1);
+      expect(cvUploadRateLimiter.calls).toEqual(["preview"]);
       expect(rateLimiter.calls).toHaveLength(0);
       expect(cvTextExtractor.calls).toHaveLength(0);
     });
 
-    maybeIt("scores through the real batched pipeline, sending multiple jobs per scoring call", async () => {
+    maybeIt("throttles match uploads before reading the CV or reserving a daily attempt", async () => {
+      const rateLimiter = new FakeRateLimiter();
+      const uploadRateLimiter = new FakeCvUploadRateLimiter(false);
+      const cvTextExtractor = new FakeCvTextExtractor();
+      const app = createApp(pino({ enabled: false }), buildDeps({
+        rateLimiter,
+        cvUploadRateLimiter: uploadRateLimiter,
+        cvTextExtractor,
+      }));
+
+      const response = await request(app)
+        .post("/api/match")
+        .attach("cv", Buffer.from("not a CV"), {
+          filename: "cv.exe",
+          contentType: "application/x-msdownload",
+        });
+
+      expect(response.status).toBe(429);
+      expect(response.body).toEqual({
+        error: "Too many CV uploads. Please try again shortly.",
+        resetAt: "2026-07-24T10:01:00.000Z",
+        code: "MATCH_UPLOAD_RATE_LIMIT",
+      });
+      expect(uploadRateLimiter.calls).toEqual(["match"]);
+      expect(rateLimiter.calls).toHaveLength(0);
+      expect(cvTextExtractor.calls).toHaveLength(0);
+    });
+
+    maybeIt("reports eligible, sent and evaluated offers through the real batched pipeline", async () => {
       const logger = pino({ enabled: false });
-      const jobs = Array.from({ length: 5 }, (_, i) =>
+      const jobs = Array.from({ length: 12 }, (_, i) =>
         buildJob({
           id: `job-${i}`,
           title: "Backend Developer",
@@ -421,19 +505,25 @@ describe("createApp", () => {
         }),
       );
       const batchesReceived: string[][] = [];
+      const scoreOffer = (job: Job) => ({
+        jobId: job.id,
+        score: 70,
+        summary: "Good match",
+        matchReasons: ["Backend"],
+        missingSkills: [],
+        seniorityFit: "good",
+        redFlags: [],
+        rawResponse: null,
+      });
       const scoringProvider: ScoringProviderPort = {
         scoreBatch: async (_cvMarkdown, batch) => {
           batchesReceived.push(batch.map((job) => job.id));
-          return batch.map((job) => ({
-            jobId: job.id,
-            score: 70,
-            summary: "Good match",
-            matchReasons: ["Backend"],
-            missingSkills: [],
-            seniorityFit: "good",
-            redFlags: [],
-            rawResponse: null,
-          }));
+          return batch.flatMap<unknown>((job) => {
+            if (job.id === "job-8") return [];
+            if (job.id === "job-9") return [{ jobId: job.id, score: "invalid" }];
+            if (job.id === "job-0") return [scoreOffer(job), scoreOffer(job)];
+            return [scoreOffer(job)];
+          });
         },
       };
       // The real use case (not FakeScoreMatchCandidates) — exercises the
@@ -443,16 +533,18 @@ describe("createApp", () => {
         scoringProvider,
         new StubEmbeddingProviderAdapter(),
         new FakeLogger(),
-        { candidateLimit: 50, decayDays: 14, roleSimilarityThreshold: 0.25, batchSize: 2 },
+        { candidateLimit: 10, decayDays: 14, roleSimilarityThreshold: 0.25, batchSize: 4 },
       );
       const app = createApp(logger, buildDeps({ jobs, scoreMatchCandidates }));
 
-      const postResponse = await request(app)
-        .post("/api/match")
-        .attach("cv", Buffer.from("%PDF-1.4 fake cv"), {
-          filename: "cv.pdf",
-          contentType: "application/pdf",
-        });
+      const upload = () =>
+        request(app)
+          .post("/api/match")
+          .attach("cv", Buffer.from("%PDF-1.4 fake cv"), {
+            filename: "cv.pdf",
+            contentType: "application/pdf",
+          });
+      const postResponse = await upload();
 
       await flushMicrotasks();
 
@@ -462,16 +554,20 @@ describe("createApp", () => {
 
       expect(getResponse.status).toBe(200);
       expect(getResponse.body.status).toBe("completed");
-      expect(getResponse.body.results).toHaveLength(5);
+      expect(getResponse.body.report).toEqual({ eligible: 12, sent: 10, evaluated: 8 });
+      expect(getResponse.body.results).toHaveLength(8);
+      expect(getResponse.body.results.map((result: ScoredJob) => result.job.id)).toEqual(
+        jobs.slice(0, 8).map((job) => job.id),
+      );
       expect(
         (getResponse.body.results as Array<{ score: number }>).every((r) => r.score === 70),
       ).toBe(true);
 
-      // 5 jobs at batch size 2 means 3 calls of sizes [2, 2, 1] — never one
-      // call per job.
-      expect(batchesReceived).toHaveLength(3);
-      expect(batchesReceived.every((batch) => batch.length <= 2)).toBe(true);
-      expect(batchesReceived.some((batch) => batch.length > 1)).toBe(true);
+      expect(batchesReceived.map((batch) => batch.length)).toEqual([4, 4, 2]);
+
+      const next = await upload();
+      expect(next.status).toBe(202);
+      expect(next.body.remaining).toBe(MAX_MATCH_REQUESTS_PER_DAY - 2);
     });
 
     maybeIt("returns 404 when polling an unknown ticket id", async () => {

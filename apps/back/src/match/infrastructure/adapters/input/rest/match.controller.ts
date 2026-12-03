@@ -3,8 +3,9 @@ import multer from "multer";
 import type { CreateMatchRequestUseCase } from "../../../../application/usecases/create-match-request.usecase.js";
 import type { GetMatchTicketUseCase } from "../../../../application/usecases/get-match-ticket.usecase.js";
 import type { PreviewCvTextUseCase } from "@cv/application/usecases/preview-cv-text.usecase.js";
-import type { PreviewRateLimiterPort } from "@rate-limiting/application/ports/preview-rate-limiter.port.js";
-import { PreviewRateLimitExceededError } from "@rate-limiting/domain/errors/preview-rate-limit-exceeded.error.js";
+import type { CvUploadRateLimiterPort } from "@rate-limiting/application/ports/cv-upload-rate-limiter.port.js";
+import { CvUploadRateLimitExceededError } from "@rate-limiting/domain/errors/cv-upload-rate-limit-exceeded.error.js";
+import type { CvUploadPurpose } from "@rate-limiting/domain/rate-limit-policy.js";
 import { EmptyCvTextError } from "@cv/domain/errors/empty-cv-text.error.js";
 import {
   CV_MAX_FILE_SIZE_BYTES,
@@ -18,7 +19,7 @@ import { MatchRateLimitExceededError } from "@rate-limiting/domain/errors/match-
 export interface MatchControllerDependencies {
   readonly createMatchRequestUseCase: CreateMatchRequestUseCase;
   readonly previewCvTextUseCase: PreviewCvTextUseCase;
-  readonly previewRateLimiter: PreviewRateLimiterPort;
+  readonly cvUploadRateLimiter: CvUploadRateLimiterPort;
   readonly getMatchTicketUseCase: GetMatchTicketUseCase;
 }
 
@@ -37,24 +38,28 @@ const upload = multer({
 export function createMatchRouter(deps: MatchControllerDependencies): Router {
   const router = Router();
 
-  router.post(
-    "/preview",
-    async (req: Request, _res: Response, next: NextFunction) => {
+  // Reject bursts before Multer reads the body or a daily attempt is reserved.
+  function throttleCvUpload(purpose: CvUploadPurpose) {
+    return async (req: Request, _res: Response, next: NextFunction) => {
       try {
-        // Throttle before multer parses the upload: this bounds the cost of
-        // repeated PDF/DOCX extraction without touching the daily match quota.
-        const decision = await deps.previewRateLimiter.consume(
+        const decision = await deps.cvUploadRateLimiter.consume(
+          purpose,
           req.ip ?? "unknown",
           new Date(),
         );
         if (!decision.allowed) {
-          throw new PreviewRateLimitExceededError(decision.resetAt);
+          throw new CvUploadRateLimitExceededError(purpose, decision.resetAt);
         }
         next();
       } catch (error) {
         next(error);
       }
-    },
+    };
+  }
+
+  router.post(
+    "/preview",
+    throttleCvUpload("preview"),
     upload.single("cv"),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
@@ -77,6 +82,7 @@ export function createMatchRouter(deps: MatchControllerDependencies): Router {
 
   router.post(
     "/",
+    throttleCvUpload("match"),
     upload.single("cv"),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
@@ -141,10 +147,11 @@ function matchErrorHandler(
     return;
   }
 
-  if (error instanceof PreviewRateLimitExceededError) {
+  if (error instanceof CvUploadRateLimitExceededError) {
     res.status(429).json({
       error: error.message,
       resetAt: error.resetAt.toISOString(),
+      ...(error.purpose === "match" ? { code: "MATCH_UPLOAD_RATE_LIMIT" } : {}),
     });
     return;
   }

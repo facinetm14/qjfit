@@ -1,10 +1,13 @@
 import type { RateLimitDecision } from "@rate-limiting/domain/rate-limit-decision.entity.js";
 
+// Return the visitor's remaining balance for the day when the refund settles.
+export type RefundMatchAttempt = (settledAt: Date) => Promise<number>;
+
+export type MatchAttemptDecision = RateLimitDecision & (
+  | { readonly allowed: false }
+  | { readonly allowed: true; readonly refund: RefundMatchAttempt }
+);
+
 export interface RateLimiterPort {
-  /**
-   * Atomically counts this request against the IP's daily quota and reports
-   * whether it is allowed. Must be called only for actions that count
-   * against the limit (match uploads) — never for polling.
-   */
-  consume(ip: string, now: Date): Promise<RateLimitDecision>;
+  reserve(ip: string, now: Date): Promise<MatchAttemptDecision>;
 }

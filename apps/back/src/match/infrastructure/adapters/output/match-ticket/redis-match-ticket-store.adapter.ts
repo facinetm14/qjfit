@@ -1,7 +1,7 @@
 import { inject, injectable } from "inversify";
 import type { Redis } from "ioredis";
 import type { MatchTicketStorePort } from "../../../../application/ports/match-ticket-store.port.js";
-import type { ScoredJob } from "@scoring/domain/scored-job.entity.js";
+import type { MatchScoringResult } from "@scoring/domain/scored-job.entity.js";
 import type { MatchTicket } from "../../../../domain/match-ticket.entity.js";
 import { MATCH_TICKET_TTL_MS } from "../../../../domain/match-ticket-policy.js";
 import {
@@ -24,7 +24,8 @@ export class RedisMatchTicketStoreAdapter implements MatchTicketStorePort {
 
   async markCompleted(
     id: string,
-    results: readonly ScoredJob[],
+    scoring: MatchScoringResult,
+    remaining?: number,
   ): Promise<void> {
     const existing = await this.get(id);
     if (!existing) {
@@ -34,11 +35,12 @@ export class RedisMatchTicketStoreAdapter implements MatchTicketStorePort {
       id,
       status: "completed",
       createdAt: existing.createdAt,
-      results,
+      ...scoring,
+      ...(remaining === undefined ? {} : { remaining }),
     });
   }
 
-  async markFailed(id: string, error: string): Promise<void> {
+  async markFailed(id: string, error: string, remaining?: number): Promise<void> {
     const existing = await this.get(id);
     if (!existing) {
       return;
@@ -48,6 +50,7 @@ export class RedisMatchTicketStoreAdapter implements MatchTicketStorePort {
       status: "failed",
       createdAt: existing.createdAt,
       error,
+      ...(remaining === undefined ? {} : { remaining }),
     });
   }
 

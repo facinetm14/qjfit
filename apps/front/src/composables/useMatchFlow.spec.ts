@@ -247,6 +247,24 @@ describe('createMatchFlow', () => {
     expect(flow.resetAt.value).toEqual(new Date('2026-07-25T00:00:00.000Z'));
   });
 
+  it('keeps the daily balance when an upload is briefly throttled', async () => {
+    const response = {
+      error: 'Too many CV uploads. Please try again shortly.',
+      resetAt: '2026-07-24T10:01:00.000Z',
+      code: 'MATCH_UPLOAD_RATE_LIMIT' as const
+    };
+    vi.spyOn(matchApiClient, 'submitCvMatch').mockResolvedValueOnce({ kind: 'rate-limited', response });
+
+    const flow = createMatchFlow();
+    flow.selectFile(pdfFile());
+    await flow.runCheck();
+
+    expect(flow.panel.value).toBe('error');
+    expect(flow.errorMessage.value).toBe(response.error);
+    expect(flow.checksLeft.value).toBe(2);
+    expect(flow.resetAt.value).toBeNull();
+  });
+
   it('shows an error state when the ticket ultimately fails', async () => {
     vi.spyOn(matchApiClient, 'submitCvMatch').mockResolvedValueOnce({
       kind: 'accepted',
