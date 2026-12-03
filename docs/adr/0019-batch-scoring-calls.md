@@ -55,6 +55,10 @@ the rest of the batch's valid results.
    response is still used. This preserves the pre-batching per-job failure
    isolation guarantee at the new batch-response granularity.
 
+Le déploiement public fixe `SCORING_SINGLE_BATCH=true`. La limite de
+présélection est alors le minimum entre `SCORING_CANDIDATE_LIMIT` et
+`SCORING_BATCH_SIZE`. Les autres déploiements peuvent traiter plusieurs lots.
+
 `StubScoringProviderAdapter` (ADR 0017) moves to `scoreBatch`, returning one
 deterministic per-job result per job in the batch — still no real LLM call.
 

@@ -49,6 +49,8 @@ services:
         condition: service_started
     env_file:
       - .env
+    environment:
+      SCORING_SINGLE_BATCH: "true"
     networks:
       - qjfit-network
       - proxy-network
