@@ -106,12 +106,16 @@ describe("PrismaJobsRepository (integration)", () => {
     expect(duplicate).toBeNull();
   });
 
-  it.each(["same", "other"] as const)(
+  it.each([
+    ["same", "Vos missions :\nCDI à Paris."],
+    ["same", "Vos missions :\nSalaire selon expérience."],
+    ["other", ""],
+  ])(
     "admits an incomplete offer on the next match after enrichment by the %s source",
-    async (sourceKind) => {
+    async (sourceKind, descriptionBeforeEnrichment) => {
       const input = buildInput({
         title: "Consultant technique",
-        description: sourceKind === "same" ? "Vos missions :\nSalaire selon expérience." : "",
+        description: descriptionBeforeEnrichment,
       });
       const offer: RawJob = {
         ...input,

@@ -4,7 +4,8 @@ const REQUIREMENT_SECTION =
   /^(?:(?:votre )?profil(?: recherch[eé])?|exigences|comp[eé]tences(?: requises)?|(?:key )?(?:requirements|qualifications))\s*(?::|$)/iu;
 const OTHER_HEADING = /^[\p{L}][\p{L}\p{M}\s'’/-]*:/u;
 const EMPLOYER_MISSION = /^(?:notre mission|la mission (?:de |d['’]))\b/iu;
-const COMPENSATION = /^(?:salaires?|r[eé]mun[eé]ration|avantages|salary|compensation|benefits)(?!\p{L})/iu;
+const POSTING_METADATA =
+  /^(?:salaires?|r[eé]mun[eé]ration|avantages|salary|compensation|benefits|type de contrat|localisation|lieu de travail|poste bas[eé]|(?:poste |emploi )?(?:en )?(?:cdi|cdd|int[eé]rim)|temps (?:plein|partiel))(?!\p{L})/iu;
 const SOFTWARE_WORK =
   /\b(?:develop(?:p(?:er|ez|erez|ement)|ing|ment)?|conce(?:voir|vez|vrez|ption)|design(?:ing)?|implement(?:er|ation|ing)?|maint(?:enir|enez|iendrez|enance|ain|aining)|build(?:ing)?)\b/u;
 const DUTY =
@@ -14,6 +15,10 @@ const REQUIREMENT =
 
 export function describesSoftwareWork(text: string): boolean {
   return SOFTWARE_WORK.test(text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, ""));
+}
+
+export function hasDutyLanguage(text: string): boolean {
+  return DUTY.test(text) || describesSoftwareWork(text);
 }
 
 interface DescriptionEvidence {
@@ -33,14 +38,14 @@ export function extractJobDescriptionEvidence(description: string): readonly Des
     if (heading) section = dutyHeading ? "duty" : "requirement";
     if (!clause) continue;
 
-    if (COMPENSATION.test(clause) || EMPLOYER_MISSION.test(clause) || (!heading && OTHER_HEADING.test(clause))) {
+    if (POSTING_METADATA.test(clause) || EMPLOYER_MISSION.test(clause) || (!heading && OTHER_HEADING.test(clause))) {
       section = null;
       continue;
     }
 
     if (section === "requirement" || REQUIREMENT.test(clause)) {
       evidence.push({ kind: "requirement", text: clause });
-    } else if (section === "duty" || DUTY.test(clause) || describesSoftwareWork(clause)) {
+    } else if (section === "duty" || hasDutyLanguage(clause)) {
       evidence.push({ kind: "duty", text: clause });
     }
   }

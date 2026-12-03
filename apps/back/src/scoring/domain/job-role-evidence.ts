@@ -1,8 +1,11 @@
-import { describesSoftwareWork } from "@jobs/domain/job-description-evidence.js";
+import { describesSoftwareWork, hasDutyLanguage } from "@jobs/domain/job-description-evidence.js";
 
 const RECRUITMENT_ROLE = /\b(?:recruteur\w*|recruiter\w*|recrutement|recruitment|talent acquisition)\b/u;
 const RECRUITMENT_DUTY =
-  /\b(?:recrut(?:er|ez|erez|ement)|sourc(?:er|ez|erez|ing)|embauch(?:er|ez|erez|e)|recruit(?:ing|ment)?|hir(?:e|ing)|(?:recherch\w*|look(?:ing)? for)\s+(?:(?:des|les|de|du|un|une|a|the)\s+)?(?:profils?|talents?|candidat\w*|developpeu\w*|developers?|ingenieurs?|engineers?))\b/u;
+  /\b(?:recrut(?:er|ez|erez|ement)|sourc(?:er|ez|erez|ing)|embauch(?:er|ez|erez|e)|recruit(?:ing|ment)?|hir(?:e|ing)|interview(?:ing|s)?|entretiens? (?:d['’]embauche|de recrutement|techniques?))\b/u;
+const CANDIDATE_ACTION =
+  /\b(?:recherch\w*|evalu\w*|(?:pre)?selectionn\w*|look(?:ing)? for|screen(?:ing)?)\s+(?:(?:des|les|de|du|un|une|a|the)\s+)?(?:profils?|talents?|candidat\w*|developpeu\w*|developers?|ingenieurs?|engineers?)\b/u;
+const BACKEND_WORK_WORDS = new Set(["backend", "api", "apis"]);
 const SENIORITY_WORDS = new Set(["senior", "junior", "lead", "staff", "principal", "confirme"]);
 
 function normalize(text: string): string {
@@ -17,13 +20,19 @@ export function isRecruitmentRole(title: string): boolean {
   return RECRUITMENT_ROLE.test(normalize(title));
 }
 
-export function withoutRecruitmentDuty(clause: string): string {
-  const normalized = normalize(clause);
-  const recruitment = normalized.search(RECRUITMENT_DUTY);
-  if (recruitment === -1) return clause;
+function describesRecruitment(text: string): boolean {
+  const normalized = normalize(text);
+  return RECRUITMENT_DUTY.test(normalized) || CANDIDATE_ACTION.test(normalized);
+}
 
-  // Keep a separate duty before the conjunction, such as “maintain APIs and recruit developers”.
-  return normalized.slice(0, recruitment).match(/^(.+?)\s+(?:et|and)\s+$/u)?.[1] ?? "";
+export function withoutRecruitmentDuty(clause: string): string {
+  if (!describesRecruitment(clause)) return clause;
+
+  // Keep independent work on either side of recruiting without reusing the candidates' skills.
+  return clause
+    .split(/\s+(?:et|and)\s+/iu)
+    .filter((duty) => !describesRecruitment(duty) && hasDutyLanguage(duty))
+    .join(" ");
 }
 
 export function matchesRoleEvidence(
@@ -36,8 +45,8 @@ export function matchesRoleEvidence(
     (word) => word.length >= 4 && !techWords.has(word) && !SENIORITY_WORDS.has(word),
   );
   const clauseWords = words(clause);
-  if (roleWords.includes("backend") && clauseWords.includes("api") && describesSoftwareWork(clause)) {
-    return true;
+  if (roleWords.includes("backend")) {
+    return clauseWords.some((word) => BACKEND_WORK_WORDS.has(word)) && describesSoftwareWork(clause);
   }
 
   // The shared stem covers spellings such as “développer” and “developer”

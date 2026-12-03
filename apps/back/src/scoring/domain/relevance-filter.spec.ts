@@ -110,6 +110,16 @@ describe("computeRelevanceScore", () => {
 
       expect(await score(cvContext, job)).toBe(4);
     });
+
+    it("keeps analysis work alongside a recruitment duty for a data analyst CV", async () => {
+      const cvContext = buildCvContext({ targetRole: "Data Analyst", techStack: ["Python"] });
+      const job = buildJob({
+        title: "Data Analyst",
+        description: "Vos missions : analyser des données en Python et recruter des analystes.",
+      });
+
+      expect(await score(cvContext, job)).toBe(5);
+    });
   });
 
   describe("location gate", () => {
