@@ -111,7 +111,7 @@ describe("PrismaJobsRepository (integration)", () => {
     async (sourceKind) => {
       const input = buildInput({
         title: "Consultant technique",
-        description: sourceKind === "same" ? "Entreprise : Acme. Lieu : Paris." : "",
+        description: sourceKind === "same" ? "Vos missions :\nSalaire selon expérience." : "",
       });
       const offer: RawJob = {
         ...input,

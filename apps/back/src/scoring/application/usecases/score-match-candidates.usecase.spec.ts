@@ -110,16 +110,25 @@ describe("ScoreMatchCandidatesUseCase", () => {
     expect(scored).toEqual(["relevant"]);
   });
 
-  it("selects the work the hire would do before sending offers to scoring", async () => {
+  it.each([
+    ["Votre mission : développer des API en Python.", "Recruteur IT", "Recruter des développeurs Python backend."],
+    ["Votre mission : développer des API en Python.", "Recruteur IT", "Vos missions : recruter et évaluer des développeurs Python."],
+    ["Votre mission : développer des API en Python.", "Recruteur IT - Développeurs Python", "Vos missions : recruter des développeurs Python."],
+    ["Votre mission : développer des API en Python.", "Recruteur IT - Développeurs Python", "Vos missions : recruter et évaluer des candidats. Profil recherché : expérience de développeur backend Python."],
+    ["Vos principales missions seront : développer des API en Python.", "Recruteur IT", "Recruter des développeurs Python."],
+    ["Vos missions : développer des API.\nCompétences requises : Python.", "Recruteur IT", "Recruter des développeurs Python."],
+    ["Vos missions : recruter des développeurs Python. Maintenir les API en Python.", "Recruteur IT", "Recruter des développeurs Python."],
+    ["Vos missions : maintenir des API et recruter des développeurs. Compétences requises : Python.", "Recruteur IT", "Recruter des développeurs Python."],
+  ])("selects the work the hire would do before sending offers to scoring (%s, %s, %s)", async (duties, recruiterTitle, recruiterDuties) => {
     const consultant = buildJob({
       id: "consultant",
       title: "Consultant technique",
-      description: "Votre mission : développer des API en Python et assurer leur maintenance.",
+      description: duties,
     });
     const recruiter = buildJob({
       id: "recruiter",
-      title: "Recruteur IT",
-      description: "Vous aurez pour mission de recruter des développeurs Python backend maîtrisant Django.",
+      title: recruiterTitle,
+      description: recruiterDuties,
     });
     const analyst = buildJob({
       id: "analyst",
@@ -177,6 +186,7 @@ describe("ScoreMatchCandidatesUseCase", () => {
     ["", "Python requis."],
     ["Intitulé : Backend Engineer. Employeur : Acme. Lieu : Paris.", "Python requis."],
     ["Missions :\nProfil recherché :", "Vos principales missions :\n- Migration des API internes"],
+    ["Vos missions :\nSalaire selon expérience.", "Python requis."],
     ["La mission d’Acme est de rendre la mobilité accessible à tous. CDI à Paris.", "Deux ans d’expérience minimum."],
   ])("excludes offers without duties or requirements before applying the candidate limit (%j)", async (description, requirements) => {
     const incomplete = buildJob({ id: "incomplete", description });

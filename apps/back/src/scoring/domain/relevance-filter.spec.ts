@@ -100,6 +100,16 @@ describe("computeRelevanceScore", () => {
 
       expect(await score(cvContext, job)).toBe(2);
     });
+
+    it("keeps recruiting duties relevant to a recruiting CV", async () => {
+      const cvContext = buildCvContext({ targetRole: "Recruteur IT" });
+      const job = buildJob({
+        title: "Recruteur IT - Développeurs Python",
+        description: "Vos missions : recruter et évaluer des développeurs Python.",
+      });
+
+      expect(await score(cvContext, job)).toBe(4);
+    });
   });
 
   describe("location gate", () => {
