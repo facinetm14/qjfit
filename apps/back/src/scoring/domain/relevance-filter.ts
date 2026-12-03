@@ -1,6 +1,7 @@
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import { extractDepartmentCode, resolveRegion } from "@shared/domain/french-region.js";
+import { extractJobRoleEvidence, matchesRoleEvidence } from "./job-role-evidence.js";
 
 // Weights only rank jobs that already cleared the hard gates below — they
 // never decide whether a job is relevant at all, only how relevant.
@@ -37,8 +38,8 @@ function cosineSimilarity(a: readonly number[], b: readonly number[]): number {
   return dot;
 }
 
-function countTechStackOverlap(cvContext: CvContext, job: Job): number {
-  const description = job.description.toLowerCase();
+function countTechStackOverlap(cvContext: CvContext, text: string): number {
+  const description = text.toLowerCase();
   return cvContext.techStack.filter((tech) =>
     description.includes(tech.toLowerCase()),
   ).length;
@@ -53,12 +54,8 @@ function hasStrongRoleMatch(cvContext: CvContext, job: Job): boolean {
 
 type RoleMatchTier = "strong" | "family" | "none";
 
-// Strong match is a fast, literal check — no embedding call needed. Family
-// match falls back to embedding similarity between the CV's stated target
-// role and the job title (PRD §3.4, issue #14), replacing the previous
-// hand-maintained ROLE_FAMILY_TITLE_INDICATORS keyword list, whose brittle
-// English/French synonym coverage required a code change for every new
-// wording variant.
+// Trigrams preserve close title spellings. An ambiguous title can also match
+// through a duty or requirement with skills shared by the CV.
 async function classifyRoleMatch(
   cvContext: CvContext,
   job: Job,
@@ -68,17 +65,24 @@ async function classifyRoleMatch(
   if (hasStrongRoleMatch(cvContext, job)) {
     return "strong";
   }
-  if (!cvContext.targetRole) {
+  const { targetRole, techStack } = cvContext;
+  if (!targetRole) {
     return "none";
   }
 
   const [targetRoleEmbedding, titleEmbedding] = await Promise.all([
-    embeddingProvider.embed(cvContext.targetRole),
+    embeddingProvider.embed(targetRole),
     embeddingProvider.embed(job.title),
   ]);
-  const similarity = cosineSimilarity(targetRoleEmbedding, titleEmbedding);
+  if (cosineSimilarity(targetRoleEmbedding, titleEmbedding) >= similarityThreshold) {
+    return "family";
+  }
 
-  return similarity >= similarityThreshold ? "family" : "none";
+  const matchesDuties = extractJobRoleEvidence(job.description).some(
+    (clause) => countTechStackOverlap(cvContext, clause) > 0 &&
+      matchesRoleEvidence(targetRole, techStack, clause),
+  );
+  return matchesDuties ? "family" : "none";
 }
 
 // Region-aware containment: a literal substring match still covers today's
@@ -126,11 +130,9 @@ function hasContractTypeOverlap(cvContext: CvContext, job: Job): boolean {
 }
 
 /**
- * Cheap keyword/attribute overlap between the parsed CV and a job (PRD
- * §3.4 step 1) — no LLM call (the role gate's embedding lookup is the one
- * exception, and only fires when the CV states a target role that doesn't
- * literally appear in the job title). Bounds cost/latency before any
- * scoring.
+ * The pre-filter bounds scoring cost using local title, duty and attribute
+ * evidence (PRD §3.4 step 1). The stub embedding provider compares title
+ * spellings through character trigrams.
  *
  * Role and (physical) location are hard gates: a stated preference that
  * doesn't match zeroes the score outright, regardless of any other
@@ -159,7 +161,7 @@ export async function computeRelevanceScore(
     return 0;
   }
 
-  let score = countTechStackOverlap(cvContext, job) * TECH_STACK_WEIGHT;
+  let score = countTechStackOverlap(cvContext, job.description) * TECH_STACK_WEIGHT;
 
   if (roleMatchTier === "strong") {
     score += STRONG_ROLE_MATCH_WEIGHT;

@@ -5,6 +5,7 @@ import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import type { ScoreResult } from "../../domain/score.entity.js";
+import { StubEmbeddingProviderAdapter } from "../../infrastructure/adapters/output/embedding/stub-embedding-provider.adapter.js";
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -107,6 +108,44 @@ describe("ScoreMatchCandidatesUseCase", () => {
     });
 
     expect(scored).toEqual(["relevant"]);
+  });
+
+  it("selects the work the hire would do before sending offers to scoring", async () => {
+    const consultant = buildJob({
+      id: "consultant",
+      title: "Consultant technique",
+      description: "Votre mission : développer des API en Python et assurer leur maintenance.",
+    });
+    const recruiter = buildJob({
+      id: "recruiter",
+      title: "Recruteur IT",
+      description: "Vous aurez pour mission de recruter des développeurs Python backend maîtrisant Django.",
+    });
+    const analyst = buildJob({
+      id: "analyst",
+      title: "Analyste financier",
+      description: "Votre mission : rédiger des rapports en Python.",
+    });
+    const scoreBatch = jest.fn(async (_cvMarkdown: string, _jobs: readonly Job[]) => []);
+    const useCase = new ScoreMatchCandidatesUseCase(
+      { scoreBatch },
+      new StubEmbeddingProviderAdapter(),
+      new FakeLogger(),
+      SINGLE_BATCH_OPTIONS,
+    );
+
+    await useCase.execute({
+      cvContext: buildCvContext({
+        targetRole: "Développeur Backend Python",
+        techStack: ["Python", "Django"],
+      }),
+      cvMarkdown: "Développeur backend Python et Django",
+      jobs: [recruiter, analyst, consultant],
+      now,
+    });
+
+    expect(scoreBatch).toHaveBeenCalledTimes(1);
+    expect(scoreBatch.mock.calls[0]?.[1].map((job) => job.id)).toEqual(["consultant"]);
   });
 
   it("applies the recency tiebreak, scoring only the top N relevant candidates", async () => {
