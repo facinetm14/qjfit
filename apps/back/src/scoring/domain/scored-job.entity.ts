@@ -10,3 +10,14 @@ export interface ScoredJob {
   readonly redFlags: readonly string[];
   readonly rankingScore: number;
 }
+
+export interface ScoringReport {
+  readonly eligible: number;
+  readonly sent: number;
+  readonly evaluated: number;
+}
+
+export interface MatchScoringResult {
+  readonly results: readonly ScoredJob[];
+  readonly report: ScoringReport;
+}

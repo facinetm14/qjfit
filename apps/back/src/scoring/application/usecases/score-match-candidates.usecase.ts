@@ -4,7 +4,7 @@ import type { EmbeddingProviderPort } from "../ports/embedding-provider.port.js"
 import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
 import type { Job } from "@jobs/domain/job.entity.js";
-import type { ScoredJob } from "../../domain/scored-job.entity.js";
+import type { MatchScoringResult, ScoredJob } from "../../domain/scored-job.entity.js";
 import { filterRelevantJobs } from "../../domain/relevance-filter.js";
 import { selectRecentCandidates } from "../../domain/recency-tiebreak.js";
 import { computeRankingScore, daysSince } from "../../domain/ranking.js";
@@ -32,7 +32,7 @@ export interface ScoreMatchCandidatesOptions {
 }
 
 export interface ScoreMatchCandidatesPort {
-  execute(input: ScoreMatchCandidatesInput): Promise<readonly ScoredJob[]>;
+  execute(input: ScoreMatchCandidatesInput): Promise<MatchScoringResult>;
 }
 
 function toErrorMessage(error: unknown): string {
@@ -55,7 +55,7 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
     private readonly options: ScoreMatchCandidatesOptions,
   ) {}
 
-  async execute(input: ScoreMatchCandidatesInput): Promise<readonly ScoredJob[]> {
+  async execute(input: ScoreMatchCandidatesInput): Promise<MatchScoringResult> {
     const relevant = await filterRelevantJobs(
       input.cvContext,
       input.jobs,
@@ -71,7 +71,7 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
       (batch) => this.scoringProvider.scoreBatch(input.cvMarkdown, batch),
     );
 
-    const scoredJobs: ScoredJob[] = [];
+    const scoredJobs = new Map<string, ScoredJob>();
     for (const entry of entries) {
       if (entry.result.status === "rejected") {
         this.logger.error(
@@ -104,13 +104,15 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
           continue;
         }
 
+        if (scoredJobs.has(job.id)) continue;
+
         const rankingScore = computeRankingScore(
           scoreResult.score,
           daysSince(job.fetchedAt, input.now),
           this.options.decayDays,
         );
 
-        scoredJobs.push({
+        scoredJobs.set(job.id, {
           job,
           score: scoreResult.score,
           summary: scoreResult.summary,
@@ -123,6 +125,9 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
       }
     }
 
-    return scoredJobs.sort((a, b) => b.rankingScore - a.rankingScore);
+    return {
+      results: [...scoredJobs.values()].sort((a, b) => b.rankingScore - a.rankingScore),
+      report: { eligible: relevant.length, sent: candidates.length, evaluated: scoredJobs.size },
+    };
   }
 }

@@ -75,7 +75,7 @@ describe("buildContainer", () => {
     const container = buildContainer(config, buildLogger());
     container.rebind<ScoringProviderPort>(TYPES.ScoringProvider).toConstantValue({ scoreBatch });
 
-    await container.get<ScoreMatchCandidatesUseCase>(TYPES.ScoreMatchCandidatesUseCase).execute({
+    const scoring = await container.get<ScoreMatchCandidatesUseCase>(TYPES.ScoreMatchCandidatesUseCase).execute({
       cvContext: {
         targetRole: null,
         techStack: ["TypeScript"],
@@ -90,6 +90,7 @@ describe("buildContainer", () => {
       now: new Date("2026-07-24T00:00:00.000Z"),
     });
 
+    expect(scoring.report).toEqual({ eligible: 80, sent: 50, evaluated: 0 });
     expect(scoreBatch).toHaveBeenCalledTimes(1);
     expect(scoreBatch.mock.calls[0]?.[1]).toEqual([...jobs].reverse().slice(0, 50));
   });

@@ -111,13 +111,13 @@ export class CreateMatchRequestUseCase {
     try {
       await this.ensureFreshJobPoolForSignature.execute({ querySignature, now, query });
       const jobs = await this.jobsRepository.findMany();
-      const results = await this.scoreMatchCandidatesUseCase.execute({
+      const scoring = await this.scoreMatchCandidatesUseCase.execute({
         cvContext,
         cvMarkdown,
         jobs,
         now,
       });
-      await this.matchTicketStore.markCompleted(ticketId, results);
+      await this.matchTicketStore.markCompleted(ticketId, scoring);
     } catch (error) {
       await this.matchTicketStore.markFailed(ticketId, toErrorMessage(error));
       throw error;

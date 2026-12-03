@@ -43,11 +43,11 @@ Content-Type: application/pdf
 #
 # { status: "pending" }
 # { status: "completed", results: [{ job: {...}, score, summary, matchReasons,
-#     missingSkills, seniorityFit, redFlags, rankingScore }, ...] }
+#     missingSkills, seniorityFit, redFlags, rankingScore }, ...],
+#   report: { eligible, sent, evaluated } }
+# eligible counts offers before the scoring limit, sent counts those sent to
+# the provider, and evaluated counts offers with one valid result. Tickets
+# written before scoring reports were introduced can omit report.
 # { status: "failed", error }
-#
-# `score`/`summary`/`matchReasons`/`missingSkills` are placeholder values from
-# StubScoringProviderAdapter until the real LLM scoring step lands (issue #5,
-# ADR 0017) — see that ADR before treating them as genuine match reasoning.
 @ticketId = replace-with-a-real-ticket-id
 GET {{baseUrl}}/api/match/{{ticketId}}

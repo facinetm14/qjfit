@@ -152,7 +152,7 @@ describe("PrismaJobsRepository (integration)", () => {
       expect(await persist.execute([offer])).toEqual({ created: 1, skipped: 0 });
       const initialOffers = await readOffers();
       expect(initialOffers).toHaveLength(1);
-      expect(await match()).toEqual([]);
+      expect((await match()).results).toEqual([]);
 
       const description = "Développer des API en Python.";
       expect(await persist.execute([{
@@ -165,7 +165,7 @@ describe("PrismaJobsRepository (integration)", () => {
       await persist.execute([offer]);
 
       expect(await readOffers()).toEqual([{ ...initialOffers[0], description }]);
-      expect(await match()).toMatchObject([{ job: { id: initialOffers[0]!.id, description } }]);
+      expect((await match()).results).toMatchObject([{ job: { id: initialOffers[0]!.id, description } }]);
     },
   );
 

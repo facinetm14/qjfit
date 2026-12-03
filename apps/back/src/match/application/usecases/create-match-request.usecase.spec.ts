@@ -10,7 +10,7 @@ import type { JobsRepositoryPort } from "@jobs/application/ports/jobs-repository
 import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import type { MatchTicket } from "../../domain/match-ticket.entity.js";
-import type { ScoredJob } from "@scoring/domain/scored-job.entity.js";
+import type { MatchScoringResult, ScoredJob } from "@scoring/domain/scored-job.entity.js";
 import type {
   ScoreMatchCandidatesInput,
   ScoreMatchCandidatesPort,
@@ -52,14 +52,14 @@ class FakeMatchTicketStore implements MatchTicketStorePort {
     this.tickets.set(id, { id, status: "pending", createdAt });
   }
 
-  async markCompleted(id: string, results: readonly ScoredJob[]): Promise<void> {
+  async markCompleted(id: string, scoring: MatchScoringResult): Promise<void> {
     const existing = this.tickets.get(id);
     if (!existing) return;
     this.tickets.set(id, {
       id,
       status: "completed",
       createdAt: existing.createdAt,
-      results,
+      ...scoring,
     });
   }
 
@@ -115,12 +115,12 @@ class FakeScoreMatchCandidates implements ScoreMatchCandidatesPort {
   calls: ScoreMatchCandidatesInput[] = [];
   constructor(private readonly failure?: Error) {}
 
-  async execute(input: ScoreMatchCandidatesInput): Promise<readonly ScoredJob[]> {
+  async execute(input: ScoreMatchCandidatesInput): Promise<MatchScoringResult> {
     this.calls.push(input);
     if (this.failure) {
       throw this.failure;
     }
-    return input.jobs.map((job) => ({
+    const results: readonly ScoredJob[] = input.jobs.map((job) => ({
       job,
       score: 80,
       summary: "Good match",
@@ -130,6 +130,10 @@ class FakeScoreMatchCandidates implements ScoreMatchCandidatesPort {
       redFlags: [],
       rankingScore: 80,
     }));
+    return {
+      results,
+      report: { eligible: input.jobs.length, sent: input.jobs.length, evaluated: results.length },
+    };
   }
 }
 

@@ -91,20 +91,26 @@ describe("RedisMatchTicketStoreAdapter (integration)", () => {
     await adapter.createPending(id, createdAt);
     const results = [buildScoredJob()];
 
-    await adapter.markCompleted(id, results);
+    const report = { eligible: 80, sent: 50, evaluated: 1 };
+
+    await adapter.markCompleted(id, { results, report });
 
     await expect(adapter.get(id)).resolves.toEqual({
       id,
       status: "completed",
       createdAt,
       results,
+      report,
     });
   });
 
   it("does not write when completing a ticket that has already expired", async () => {
     const setSpy = jest.spyOn(redis, "set");
 
-    await adapter.markCompleted(randomUUID(), [buildScoredJob()]);
+    await adapter.markCompleted(randomUUID(), {
+      results: [buildScoredJob()],
+      report: { eligible: 1, sent: 1, evaluated: 1 },
+    });
 
     expect(setSpy).not.toHaveBeenCalled();
     setSpy.mockRestore();

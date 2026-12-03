@@ -16,7 +16,7 @@ import type { JobsRepositoryPort } from "@jobs/application/ports/jobs-repository
 import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import type { MatchTicket } from "@match/domain/match-ticket.entity.js";
-import type { ScoredJob } from "@scoring/domain/scored-job.entity.js";
+import type { MatchScoringResult, ScoredJob } from "@scoring/domain/scored-job.entity.js";
 import {
   ScoreMatchCandidatesUseCase,
   type ScoreMatchCandidatesInput,
@@ -90,14 +90,14 @@ class FakeMatchTicketStore implements MatchTicketStorePort {
     this.tickets.set(id, { id, status: "pending", createdAt });
   }
 
-  async markCompleted(id: string, results: readonly ScoredJob[]): Promise<void> {
+  async markCompleted(id: string, scoring: MatchScoringResult): Promise<void> {
     const existing = this.tickets.get(id);
     if (!existing) return;
     this.tickets.set(id, {
       id,
       status: "completed",
       createdAt: existing.createdAt,
-      results,
+      ...scoring,
     });
   }
 
@@ -132,9 +132,9 @@ class FakeJobsRepository implements JobsRepositoryPort {
 class FakeScoreMatchCandidates implements ScoreMatchCandidatesPort {
   calls: ScoreMatchCandidatesInput[] = [];
 
-  async execute(input: ScoreMatchCandidatesInput): Promise<readonly ScoredJob[]> {
+  async execute(input: ScoreMatchCandidatesInput): Promise<MatchScoringResult> {
     this.calls.push(input);
-    return input.jobs.map((job) => ({
+    const results: readonly ScoredJob[] = input.jobs.map((job) => ({
       job,
       score: 80,
       summary: "Good match",
@@ -144,6 +144,10 @@ class FakeScoreMatchCandidates implements ScoreMatchCandidatesPort {
       redFlags: [],
       rankingScore: 80,
     }));
+    return {
+      results,
+      report: { eligible: input.jobs.length, sent: input.jobs.length, evaluated: results.length },
+    };
   }
 }
 
@@ -410,9 +414,9 @@ describe("createApp", () => {
       expect(cvTextExtractor.calls).toHaveLength(0);
     });
 
-    maybeIt("scores through the real batched pipeline, sending multiple jobs per scoring call", async () => {
+    maybeIt("reports eligible, sent and evaluated offers through the real batched pipeline", async () => {
       const logger = pino({ enabled: false });
-      const jobs = Array.from({ length: 5 }, (_, i) =>
+      const jobs = Array.from({ length: 12 }, (_, i) =>
         buildJob({
           id: `job-${i}`,
           title: "Backend Developer",
@@ -421,19 +425,25 @@ describe("createApp", () => {
         }),
       );
       const batchesReceived: string[][] = [];
+      const scoreOffer = (job: Job) => ({
+        jobId: job.id,
+        score: 70,
+        summary: "Good match",
+        matchReasons: ["Backend"],
+        missingSkills: [],
+        seniorityFit: "good",
+        redFlags: [],
+        rawResponse: null,
+      });
       const scoringProvider: ScoringProviderPort = {
         scoreBatch: async (_cvMarkdown, batch) => {
           batchesReceived.push(batch.map((job) => job.id));
-          return batch.map((job) => ({
-            jobId: job.id,
-            score: 70,
-            summary: "Good match",
-            matchReasons: ["Backend"],
-            missingSkills: [],
-            seniorityFit: "good",
-            redFlags: [],
-            rawResponse: null,
-          }));
+          return batch.flatMap<unknown>((job) => {
+            if (job.id === "job-8") return [];
+            if (job.id === "job-9") return [{ jobId: job.id, score: "invalid" }];
+            if (job.id === "job-0") return [scoreOffer(job), scoreOffer(job)];
+            return [scoreOffer(job)];
+          });
         },
       };
       // The real use case (not FakeScoreMatchCandidates) — exercises the
@@ -443,7 +453,7 @@ describe("createApp", () => {
         scoringProvider,
         new StubEmbeddingProviderAdapter(),
         new FakeLogger(),
-        { candidateLimit: 50, decayDays: 14, roleSimilarityThreshold: 0.25, batchSize: 2 },
+        { candidateLimit: 10, decayDays: 14, roleSimilarityThreshold: 0.25, batchSize: 4 },
       );
       const app = createApp(logger, buildDeps({ jobs, scoreMatchCandidates }));
 
@@ -462,16 +472,16 @@ describe("createApp", () => {
 
       expect(getResponse.status).toBe(200);
       expect(getResponse.body.status).toBe("completed");
-      expect(getResponse.body.results).toHaveLength(5);
+      expect(getResponse.body.report).toEqual({ eligible: 12, sent: 10, evaluated: 8 });
+      expect(getResponse.body.results).toHaveLength(8);
+      expect(getResponse.body.results.map((result: ScoredJob) => result.job.id)).toEqual(
+        jobs.slice(0, 8).map((job) => job.id),
+      );
       expect(
         (getResponse.body.results as Array<{ score: number }>).every((r) => r.score === 70),
       ).toBe(true);
 
-      // 5 jobs at batch size 2 means 3 calls of sizes [2, 2, 1] — never one
-      // call per job.
-      expect(batchesReceived).toHaveLength(3);
-      expect(batchesReceived.every((batch) => batch.length <= 2)).toBe(true);
-      expect(batchesReceived.some((batch) => batch.length > 1)).toBe(true);
+      expect(batchesReceived.map((batch) => batch.length)).toEqual([4, 4, 2]);
     });
 
     maybeIt("returns 404 when polling an unknown ticket id", async () => {
