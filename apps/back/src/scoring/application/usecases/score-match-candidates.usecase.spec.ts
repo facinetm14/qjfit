@@ -3,8 +3,10 @@ import type { ScoringProviderPort } from "../ports/scoring-provider.port.js";
 import type { EmbeddingProviderPort } from "../ports/embedding-provider.port.js";
 import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
+import { extractCvContext } from "@cv/domain/extract-cv-context.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import type { ScoreResult } from "../../domain/score.entity.js";
+import { StubEmbeddingProviderAdapter } from "../../infrastructure/adapters/output/embedding/stub-embedding-provider.adapter.js";
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -31,7 +33,7 @@ function buildJob(overrides: Partial<Job> = {}): Job {
     location: "Paris",
     contractType: "CDI",
     remotePolicy: "Full",
-    description: "We use TypeScript.",
+    description: "Build APIs using TypeScript.",
     url: "https://example.com/job-1",
     source: "france-travail",
     sourceJobId: "FT-1",
@@ -83,8 +85,8 @@ describe("ScoreMatchCandidatesUseCase", () => {
   const now = new Date("2026-07-24T00:00:00.000Z");
 
   it("only scores jobs that pass the relevance pre-filter", async () => {
-    const relevant = buildJob({ id: "relevant", description: "We use TypeScript." });
-    const irrelevant = buildJob({ id: "irrelevant", description: "We use Ruby." });
+    const relevant = buildJob({ id: "relevant" });
+    const irrelevant = buildJob({ id: "irrelevant", description: "Build APIs using Ruby." });
     const scored: string[] = [];
     const scoringProvider: ScoringProviderPort = {
       scoreBatch: async (cvMarkdown, jobs) => {
@@ -107,6 +109,53 @@ describe("ScoreMatchCandidatesUseCase", () => {
     });
 
     expect(scored).toEqual(["relevant"]);
+  });
+
+  it.each([
+    ["Votre mission : développer des API en Python.", "Recruteur IT", "Recruter des développeurs Python backend."],
+    ["Votre mission : développer des API en Python.", "Recruteur IT", "Vos missions : recruter et évaluer des développeurs Python."],
+    ["Votre mission : développer des API en Python.", "Recruteur IT - Développeurs Python", "Vos missions : recruter des développeurs Python."],
+    ["Votre mission : développer des API en Python.", "Recruteur IT - Développeurs Python", "Vos missions : recruter et évaluer des candidats. Profil recherché : expérience de développeur backend Python."],
+    ["Vos principales missions seront : développer des API en Python.", "Recruteur IT", "Recruter des développeurs Python."],
+    ["Vos missions : développer des API.\nCompétences requises : Python.", "Recruteur IT", "Recruter des développeurs Python."],
+    ["Vos missions : recruter des développeurs Python. Maintenir les API en Python.", "Recruteur IT", "Recruter des développeurs Python."],
+    ["Vos missions : maintenir des API et recruter des développeurs. Compétences requises : Python.", "Recruteur IT", "Recruter des développeurs Python."],
+    ["Votre mission : concevoir des APIs en Python.", "Recruteur IT - Développeurs Python", "Vos missions : évaluer des développeurs Python backend en entretien."],
+    ["Vos missions : recruter des développeurs et maintenir des API en Python.", "Recruteur IT", "Recruter des développeurs Python."],
+  ])("selects the work the hire would do before sending offers to scoring (%s, %s, %s)", async (duties, recruiterTitle, recruiterDuties) => {
+    const consultant = buildJob({
+      id: "consultant",
+      title: "Consultant technique",
+      description: duties,
+    });
+    const recruiter = buildJob({
+      id: "recruiter",
+      title: recruiterTitle,
+      description: recruiterDuties,
+    });
+    const analyst = buildJob({
+      id: "analyst",
+      title: "Analyste financier",
+      description: "Votre mission : développer des tableaux de suivi financiers en Python.",
+    });
+    const scoreBatch = jest.fn(async (_cvMarkdown: string, _jobs: readonly Job[]) => []);
+    const useCase = new ScoreMatchCandidatesUseCase(
+      { scoreBatch },
+      new StubEmbeddingProviderAdapter(),
+      new FakeLogger(),
+      SINGLE_BATCH_OPTIONS,
+    );
+
+    const cvMarkdown = "Développeur backend Python\n\nCompétences : Python, Django";
+    await useCase.execute({
+      cvContext: extractCvContext(cvMarkdown),
+      cvMarkdown,
+      jobs: [recruiter, analyst, consultant],
+      now,
+    });
+
+    expect(scoreBatch).toHaveBeenCalledTimes(1);
+    expect(scoreBatch.mock.calls[0]?.[1].map((job) => job.id)).toEqual(["consultant"]);
   });
 
   it("applies the recency tiebreak, scoring only the top N relevant candidates", async () => {
@@ -132,6 +181,40 @@ describe("ScoreMatchCandidatesUseCase", () => {
     await useCase.execute({ cvContext: buildCvContext(), cvMarkdown: "## EXPERIENCE", jobs, now });
 
     expect(scored.sort()).toEqual(["middle", "newest"]);
+  });
+
+  it.each([
+    ["", "Python requis."],
+    ["Intitulé : Backend Engineer. Employeur : Acme. Lieu : Paris.", "Python requis."],
+    ["Missions :\nProfil recherché :", "Vos principales missions :\n- Migration des API internes"],
+    ["Vos missions :\nSalaire selon expérience.", "Python requis."],
+    ["Vos missions :\nCDI à Paris.", "Python requis."],
+    ["La mission d’Acme est de rendre la mobilité accessible à tous. CDI à Paris.", "Deux ans d’expérience minimum."],
+  ])("excludes offers without duties or requirements before applying the candidate limit (%j)", async (description, requirements) => {
+    const incomplete = buildJob({ id: "incomplete", description });
+    const eligible = buildJob({
+      id: "eligible",
+      description: requirements,
+      fetchedAt: new Date("2026-07-19T00:00:00.000Z"),
+    });
+    const scoreBatch = jest.fn(async (_cvMarkdown: string, jobs: readonly Job[]) =>
+      jobs.map((job) => buildScoreResult(job.id)),
+    );
+    const useCase = new ScoreMatchCandidatesUseCase(
+      { scoreBatch },
+      embeddingProvider,
+      new FakeLogger(),
+      { ...SINGLE_BATCH_OPTIONS, candidateLimit: 1 },
+    );
+
+    const results = await useCase.execute({
+      cvContext: buildCvContext({ targetRole: "Backend Engineer", techStack: [] }),
+      cvMarkdown: "Backend Engineer",
+      jobs: [incomplete, eligible],
+      now,
+    });
+
+    expect(results.map(({ job }) => job.id)).toEqual(["eligible"]);
   });
 
   it("sends every candidate job's CV payload once per batch, batched per the configured size", async () => {

@@ -413,7 +413,12 @@ describe("createApp", () => {
     maybeIt("scores through the real batched pipeline, sending multiple jobs per scoring call", async () => {
       const logger = pino({ enabled: false });
       const jobs = Array.from({ length: 5 }, (_, i) =>
-        buildJob({ id: `job-${i}`, title: "Backend Developer", location: "Paris" }),
+        buildJob({
+          id: `job-${i}`,
+          title: "Backend Developer",
+          location: "Paris",
+          description: "Build and maintain APIs.",
+        }),
       );
       const batchesReceived: string[][] = [];
       const scoringProvider: ScoringProviderPort = {

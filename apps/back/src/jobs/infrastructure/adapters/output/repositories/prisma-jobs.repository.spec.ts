@@ -6,7 +6,12 @@
 import { PrismaClient } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { PrismaJobsRepository } from "./prisma-jobs.repository.js";
+import { NormalizeAndPersistJobsUseCase } from "@jobs/application/usecases/normalize-and-persist-jobs.usecase.js";
 import type { NormalizedJobInput } from "@jobs/domain/normalized-job.entity.js";
+import { ScoreMatchCandidatesUseCase } from "@scoring/application/usecases/score-match-candidates.usecase.js";
+import { StubEmbeddingProviderAdapter } from "@scoring/infrastructure/adapters/output/embedding/stub-embedding-provider.adapter.js";
+import { StubScoringProviderAdapter } from "@scoring/infrastructure/adapters/output/stub-scoring-provider.adapter.js";
+import type { RawJob } from "@shared/domain/raw-job.entity.js";
 
 const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ??
@@ -101,6 +106,69 @@ describe("PrismaJobsRepository (integration)", () => {
     expect(duplicate).toBeNull();
   });
 
+  it.each([
+    ["same", "Vos missions :\nCDI à Paris."],
+    ["same", "Vos missions :\nSalaire selon expérience."],
+    ["other", ""],
+  ])(
+    "admits an incomplete offer on the next match after enrichment by the %s source",
+    async (sourceKind, descriptionBeforeEnrichment) => {
+      const input = buildInput({
+        title: "Consultant technique",
+        description: descriptionBeforeEnrichment,
+      });
+      const offer: RawJob = {
+        ...input,
+        company: `Acme ${randomUUID()}`,
+        publishedAt: input.fetchedAt,
+        raw: null,
+      };
+      const updatedSource = sourceKind === "same" ? offer.source : `integration-test-${randomUUID()}`;
+      createdSources.push(offer.source, updatedSource);
+      const persist = new NormalizeAndPersistJobsUseCase(repo);
+      const score = new ScoreMatchCandidatesUseCase(
+        new StubScoringProviderAdapter(),
+        new StubEmbeddingProviderAdapter(),
+        { error: jest.fn() },
+        { batchSize: 1, candidateLimit: 1, decayDays: 14, roleSimilarityThreshold: 0.25 },
+      );
+      const readOffers = async () =>
+        (await repo.findMany()).filter((job) => createdSources.includes(job.source));
+      const match = async () => score.execute({
+        jobs: await readOffers(),
+        cvContext: {
+          targetRole: "Développeur backend",
+          techStack: ["Python"],
+          seniority: null,
+          location: null,
+          excludedKeywords: [],
+          contractTypes: [],
+          salaryFloor: null,
+        },
+        cvMarkdown: "Développeur backend Python",
+        now: new Date("2026-05-02T00:00:00.000Z"),
+      });
+
+      expect(await persist.execute([offer])).toEqual({ created: 1, skipped: 0 });
+      const initialOffers = await readOffers();
+      expect(initialOffers).toHaveLength(1);
+      expect(await match()).toEqual([]);
+
+      const description = "Développer des API en Python.";
+      expect(await persist.execute([{
+        ...offer,
+        title: sourceKind === "same" ? "Consultant technique confirmé" : offer.title,
+        source: updatedSource,
+        description,
+        publishedAt: null,
+      }])).toEqual({ created: 0, skipped: 1 });
+      await persist.execute([offer]);
+
+      expect(await readOffers()).toEqual([{ ...initialOffers[0], description }]);
+      expect(await match()).toMatchObject([{ job: { id: initialOffers[0]!.id, description } }]);
+    },
+  );
+
   it("allows only one winner when two concurrent requests race to create the same job", async () => {
     const input = buildInput();
     createdSources.push(input.source);
@@ -113,6 +181,30 @@ describe("PrismaJobsRepository (integration)", () => {
     const results = [first, second];
     expect(results.filter((result) => result !== null)).toHaveLength(1);
     expect(results.filter((result) => result === null)).toHaveLength(1);
+  });
+
+  it("enriches the incomplete row when it wins a concurrent insert", async () => {
+    const incomplete = buildInput({ description: "" });
+    const description = "Développer des API en Python.";
+    createdSources.push(incomplete.source);
+    const delayedClient = new PrismaClient({
+      datasources: { db: { url: TEST_DATABASE_URL } },
+    });
+    delayedClient.$use(async (params, next) => {
+      if (params.model === "Job" && params.action === "create") {
+        expect(await repo.createIfNotExists(incomplete)).not.toBeNull();
+      }
+      return next(params);
+    });
+
+    try {
+      const delayedRepo = new PrismaJobsRepository(delayedClient);
+      expect(await delayedRepo.createIfNotExists({ ...incomplete, description })).toBeNull();
+      const stored = await prisma.job.findMany({ where: { source: incomplete.source } });
+      expect(stored).toMatchObject([{ description }]);
+    } finally {
+      await delayedClient.$disconnect();
+    }
   });
 
   it("propagates unexpected errors instead of silently swallowing them as null", async () => {
