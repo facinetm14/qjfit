@@ -139,6 +139,9 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
       const submission = await submitCvMatch(file);
 
       if (submission.kind === 'rate-limited') {
+        if (submission.response.code === 'MATCH_UPLOAD_RATE_LIMIT') {
+          throw new Error(submission.response.error);
+        }
         resetAt.value = new Date(submission.response.resetAt);
         checksLeft.value = 0;
         panel.value = 'limited';

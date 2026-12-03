@@ -20,7 +20,7 @@ export const PORT_TYPES = {
   ),
   CvTextExtractor: Symbol.for("CvTextExtractor"),
   RateLimiter: Symbol.for("RateLimiter"),
-  PreviewRateLimiter: Symbol.for("PreviewRateLimiter"),
+  CvUploadRateLimiter: Symbol.for("CvUploadRateLimiter"),
   MatchTicketStore: Symbol.for("MatchTicketStore"),
   CreateMatchRequestUseCase: Symbol.for("CreateMatchRequestUseCase"),
   PreviewCvTextUseCase: Symbol.for("PreviewCvTextUseCase"),

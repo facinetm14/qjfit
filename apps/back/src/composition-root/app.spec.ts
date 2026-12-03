@@ -5,7 +5,7 @@ import { CreateMatchRequestUseCase } from "@match/application/usecases/create-ma
 import { GetMatchTicketUseCase } from "@match/application/usecases/get-match-ticket.usecase.js";
 import { PreviewCvTextUseCase } from "@cv/application/usecases/preview-cv-text.usecase.js";
 import type { MatchAttemptDecision, RateLimiterPort } from "@rate-limiting/application/ports/rate-limiter.port.js";
-import type { PreviewRateLimiterPort } from "@rate-limiting/application/ports/preview-rate-limiter.port.js";
+import type { CvUploadRateLimiterPort } from "@rate-limiting/application/ports/cv-upload-rate-limiter.port.js";
 import type { RateLimitDecision } from "@rate-limiting/domain/rate-limit-decision.entity.js";
 import type {
   CvFile,
@@ -30,7 +30,8 @@ import type {
 import { StubEmbeddingProviderAdapter } from "@scoring/infrastructure/adapters/output/embedding/stub-embedding-provider.adapter.js";
 import {
   MAX_MATCH_REQUESTS_PER_DAY,
-  MAX_PREVIEW_REQUESTS_PER_MINUTE,
+  MAX_CV_UPLOADS_PER_MINUTE,
+  type CvUploadPurpose,
 } from "@rate-limiting/domain/rate-limit-policy.js";
 
 const canBindLocalPort = process.env.ALLOW_LOCAL_BIND === "1";
@@ -60,19 +61,19 @@ class FakeRateLimiter implements RateLimiterPort {
   }
 }
 
-class FakePreviewRateLimiter implements PreviewRateLimiterPort {
-  calls: string[] = [];
+class FakeCvUploadRateLimiter implements CvUploadRateLimiterPort {
+  calls: CvUploadPurpose[] = [];
 
   constructor(
     private readonly allowed = true,
     private readonly resetAt = new Date("2026-07-24T10:01:00.000Z"),
   ) {}
 
-  async consume(ip: string): Promise<RateLimitDecision> {
-    this.calls.push(ip);
+  async consume(purpose: CvUploadPurpose): Promise<RateLimitDecision> {
+    this.calls.push(purpose);
     return {
       allowed: this.allowed,
-      remaining: this.allowed ? MAX_PREVIEW_REQUESTS_PER_MINUTE - 1 : 0,
+      remaining: this.allowed ? MAX_CV_UPLOADS_PER_MINUTE - 1 : 0,
       resetAt: this.resetAt,
     };
   }
@@ -199,15 +200,15 @@ function flushMicrotasks(): Promise<void> {
 
 function buildDeps(overrides: {
   rateLimiter?: RateLimiterPort;
-  previewRateLimiter?: PreviewRateLimiterPort;
+  cvUploadRateLimiter?: CvUploadRateLimiterPort;
   jobs?: readonly Job[];
   matchTicketStore?: MatchTicketStorePort;
   scoreMatchCandidates?: ScoreMatchCandidatesPort;
   cvTextExtractor?: CvTextExtractorPort;
 } = {}): AppDependencies {
   const rateLimiter = overrides.rateLimiter ?? new FakeRateLimiter();
-  const previewRateLimiter =
-    overrides.previewRateLimiter ?? new FakePreviewRateLimiter();
+  const cvUploadRateLimiter =
+    overrides.cvUploadRateLimiter ?? new FakeCvUploadRateLimiter();
   const matchTicketStore = overrides.matchTicketStore ?? new FakeMatchTicketStore();
   const jobsRepository = new FakeJobsRepository(overrides.jobs ?? [buildJob()]);
   const cvTextExtractor = overrides.cvTextExtractor ?? new FakeCvTextExtractor();
@@ -223,7 +224,7 @@ function buildDeps(overrides: {
       new FakeLogger(),
     ),
     previewCvTextUseCase: new PreviewCvTextUseCase(cvTextExtractor),
-    previewRateLimiter,
+    cvUploadRateLimiter,
     getMatchTicketUseCase: new GetMatchTicketUseCase(matchTicketStore),
   };
 }
@@ -341,7 +342,7 @@ describe("createApp", () => {
     it("previews the exact provider markdown without consuming a daily attempt", async () => {
       const logger = pino({ enabled: false });
       const rateLimiter = new FakeRateLimiter();
-      const previewRateLimiter = new FakePreviewRateLimiter();
+      const cvUploadRateLimiter = new FakeCvUploadRateLimiter();
       const cvTextExtractor = new FakeCvTextExtractor(
         [
           "Jean Dupont",
@@ -357,7 +358,7 @@ describe("createApp", () => {
         logger,
         buildDeps({
           rateLimiter,
-          previewRateLimiter,
+          cvUploadRateLimiter,
           cvTextExtractor,
           scoreMatchCandidates,
         }),
@@ -384,7 +385,7 @@ describe("createApp", () => {
       // Opening/closing the preview is not an analysis: no daily match quota
       // is consumed, and the CV itself is never persisted.
       expect(rateLimiter.calls).toHaveLength(0);
-      expect(previewRateLimiter.calls).toHaveLength(1);
+      expect(cvUploadRateLimiter.calls).toEqual(["preview"]);
 
       await request(app)
         .post("/api/match")
@@ -438,14 +439,14 @@ describe("createApp", () => {
     it("throttles repeated previews independently of the daily match quota", async () => {
       const logger = pino({ enabled: false });
       const rateLimiter = new FakeRateLimiter();
-      const previewRateLimiter = new FakePreviewRateLimiter(
+      const cvUploadRateLimiter = new FakeCvUploadRateLimiter(
         false,
         new Date("2026-07-24T10:01:00.000Z"),
       );
       const cvTextExtractor = new FakeCvTextExtractor();
       const app = createApp(
         logger,
-        buildDeps({ rateLimiter, previewRateLimiter, cvTextExtractor }),
+        buildDeps({ rateLimiter, cvUploadRateLimiter, cvTextExtractor }),
       );
 
       const response = await request(app)
@@ -460,7 +461,35 @@ describe("createApp", () => {
         error: "Too many CV preview requests. Please try again shortly.",
         resetAt: "2026-07-24T10:01:00.000Z",
       });
-      expect(previewRateLimiter.calls).toHaveLength(1);
+      expect(cvUploadRateLimiter.calls).toEqual(["preview"]);
+      expect(rateLimiter.calls).toHaveLength(0);
+      expect(cvTextExtractor.calls).toHaveLength(0);
+    });
+
+    maybeIt("throttles match uploads before reading the CV or reserving a daily attempt", async () => {
+      const rateLimiter = new FakeRateLimiter();
+      const uploadRateLimiter = new FakeCvUploadRateLimiter(false);
+      const cvTextExtractor = new FakeCvTextExtractor();
+      const app = createApp(pino({ enabled: false }), buildDeps({
+        rateLimiter,
+        cvUploadRateLimiter: uploadRateLimiter,
+        cvTextExtractor,
+      }));
+
+      const response = await request(app)
+        .post("/api/match")
+        .attach("cv", Buffer.from("not a CV"), {
+          filename: "cv.exe",
+          contentType: "application/x-msdownload",
+        });
+
+      expect(response.status).toBe(429);
+      expect(response.body).toEqual({
+        error: "Too many CV uploads. Please try again shortly.",
+        resetAt: "2026-07-24T10:01:00.000Z",
+        code: "MATCH_UPLOAD_RATE_LIMIT",
+      });
+      expect(uploadRateLimiter.calls).toEqual(["match"]);
       expect(rateLimiter.calls).toHaveLength(0);
       expect(cvTextExtractor.calls).toHaveLength(0);
     });

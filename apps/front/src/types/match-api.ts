@@ -73,6 +73,7 @@ export interface ApiCvPreviewResponse {
 }
 
 export interface ApiRateLimitExceededResponse {
+  readonly code?: 'MATCH_UPLOAD_RATE_LIMIT';
   readonly error: string;
   readonly resetAt: string;
 }

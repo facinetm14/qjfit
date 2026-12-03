@@ -8,6 +8,8 @@ GET {{baseUrl}}/health
 # Returns 202 with an opaque ticket id and today's remaining attempt count
 # after reservation: { ticketId, remaining }. Each IP has 2 attempts per day.
 # A request with no attempt available returns 429 with a resetAt timestamp.
+# Rapid match uploads use a separate per-IP limit before parsing the CV.
+# A short-window 429 includes code: "MATCH_UPLOAD_RATE_LIMIT" and resetAt.
 # The CV is parsed in memory — see ADR 0016 §2, §4.
 # 400 if the CV states neither a recognizable job title nor any tech-stack
 # keyword (issue #24) — there is no signal to search/score against.
