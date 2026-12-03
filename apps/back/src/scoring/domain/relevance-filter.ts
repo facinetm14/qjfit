@@ -1,7 +1,8 @@
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
 import type { Job } from "@jobs/domain/job.entity.js";
+import { extractJobDescriptionEvidence } from "@jobs/domain/job-description-evidence.js";
 import { extractDepartmentCode, resolveRegion } from "@shared/domain/french-region.js";
-import { extractJobRoleEvidence, matchesRoleEvidence } from "./job-role-evidence.js";
+import { matchesRoleEvidence } from "./job-role-evidence.js";
 
 // Weights only rank jobs that already cleared the hard gates below — they
 // never decide whether a job is relevant at all, only how relevant.
@@ -59,6 +60,7 @@ type RoleMatchTier = "strong" | "family" | "none";
 async function classifyRoleMatch(
   cvContext: CvContext,
   job: Job,
+  descriptionEvidence: readonly string[],
   embeddingProvider: RoleSimilarityProvider,
   similarityThreshold: number,
 ): Promise<RoleMatchTier> {
@@ -78,7 +80,7 @@ async function classifyRoleMatch(
     return "family";
   }
 
-  const matchesDuties = extractJobRoleEvidence(job.description).some(
+  const matchesDuties = descriptionEvidence.some(
     (clause) => countTechStackOverlap(cvContext, clause) > 0 &&
       matchesRoleEvidence(targetRole, techStack, clause),
   );
@@ -148,9 +150,15 @@ export async function computeRelevanceScore(
   embeddingProvider: RoleSimilarityProvider,
   roleSimilarityThreshold: number,
 ): Promise<number> {
+  const descriptionEvidence = extractJobDescriptionEvidence(job.description);
+  if (descriptionEvidence.length === 0) {
+    return 0;
+  }
+
   const roleMatchTier = await classifyRoleMatch(
     cvContext,
     job,
+    descriptionEvidence,
     embeddingProvider,
     roleSimilarityThreshold,
   );
