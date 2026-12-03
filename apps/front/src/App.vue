@@ -22,12 +22,15 @@
       <ResultsPanel
         v-else-if="flow.panel.value === 'results'"
         :jobs="flow.results.value"
-        :pool-total="flow.poolStats.total"
+        :report="flow.report.value"
+        :attempt-returned="flow.attemptReturned.value"
+        @retry="flow.reset"
       />
       <LimitedPanel v-else-if="flow.panel.value === 'limited'" :reset-at="flow.resetAt.value ?? new Date()" />
       <ErrorPanel
         v-else-if="flow.panel.value === 'error'"
         :message="flow.errorMessage.value ?? 'Something went wrong. Please try again.'"
+        :attempt-returned="flow.attemptReturned.value"
         @retry="flow.reset"
       />
     </div>

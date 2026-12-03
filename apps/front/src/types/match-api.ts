@@ -39,6 +39,12 @@ export interface ApiScoredJob {
   readonly rankingScore: number;
 }
 
+export interface ApiScoringReport {
+  readonly eligible: number;
+  readonly sent: number;
+  readonly evaluated: number;
+}
+
 export type ApiMatchTicket =
   | { readonly id: string; readonly status: 'pending'; readonly createdAt: string }
   | {
@@ -46,12 +52,15 @@ export type ApiMatchTicket =
       readonly status: 'completed';
       readonly createdAt: string;
       readonly results: readonly ApiScoredJob[];
+      readonly report?: ApiScoringReport;
+      readonly remaining?: number;
     }
   | {
       readonly id: string;
       readonly status: 'failed';
       readonly createdAt: string;
       readonly error: string;
+      readonly remaining?: number;
     };
 
 export interface ApiCreateMatchResponse {

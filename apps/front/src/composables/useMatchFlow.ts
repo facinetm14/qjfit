@@ -1,7 +1,7 @@
 import { ref } from 'vue';
 import { POOL_STATS } from '../data/jobs.fixture.js';
 import type { MatchedJob, PoolStats } from '../types/job.js';
-import type { ApiMatchTicket } from '../types/match-api.js';
+import type { ApiMatchTicket, ApiScoringReport } from '../types/match-api.js';
 import { fetchCvPreview, fetchMatchTicket, submitCvMatch } from '../utils/match-api-client.js';
 import { toMatchedJob } from '../utils/map-scored-job.js';
 import { validateCvFile } from '../utils/validate-cv-file.js';
@@ -30,6 +30,8 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
   const isPreviewLoading = ref(false);
   const previewError = ref<string | null>(null);
   const results = ref<readonly MatchedJob[]>([]);
+  const report = ref<ApiScoringReport>();
+  const attemptReturned = ref(false);
   const resetAt = ref<Date | null>(null);
   const errorMessage = ref<string | null>(null);
 
@@ -99,7 +101,7 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     }
   }
 
-  async function pollTicket(ticketId: string): Promise<ApiMatchTicket> {
+  async function pollTicket(ticketId: string): Promise<Exclude<ApiMatchTicket, { status: 'pending' }>> {
     for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt += 1) {
       const result = await fetchMatchTicket(ticketId);
       if (result.kind === 'not-found') {
@@ -131,6 +133,7 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
 
     panel.value = 'scanning';
     errorMessage.value = null;
+    attemptReturned.value = false;
 
     try {
       const submission = await submitCvMatch(file);
@@ -149,12 +152,17 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
       checksLeft.value = submission.response.remaining;
 
       const ticket = await pollTicket(submission.response.ticketId);
+      if (ticket.remaining !== undefined) {
+        checksLeft.value = ticket.remaining;
+        attemptReturned.value = true;
+      }
       if (ticket.status === 'failed') {
         throw new Error(ticket.error);
       }
 
       const now = new Date();
-      results.value = ticket.status === 'completed' ? ticket.results.map((job) => toMatchedJob(job, now)) : [];
+      results.value = ticket.results.map((job) => toMatchedJob(job, now));
+      report.value = ticket.report;
       panel.value = 'results';
     } catch (error) {
       errorMessage.value = error instanceof Error ? error.message : 'Something went wrong. Please try again.';
@@ -168,6 +176,8 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     fileError.value = null;
     clearPreview();
     results.value = [];
+    report.value = undefined;
+    attemptReturned.value = false;
     errorMessage.value = null;
   }
 
@@ -181,6 +191,8 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     isPreviewLoading,
     previewError,
     results,
+    report,
+    attemptReturned,
     resetAt,
     errorMessage,
     poolStats,
