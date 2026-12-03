@@ -64,6 +64,13 @@ existing batch-failure handling in `score-match-candidates.usecase.ts`
 already drops every job in a batch whose call rejects (ADR 0019), so no
 new error-handling logic was needed there.
 
+La facturation OpenRouter et le quota d’essais du visiteur sont indépendants.
+Avant de lire le résultat de la notation, l’adaptateur consigne le montant
+facturé en crédits (`usage.cost`), le modèle et l’identifiant de génération.
+Ce relevé reste disponible en cas de réponse inutilisable et de restitution
+de l’essai. Le total facturé reste consultable dans
+[l’activité OpenRouter](https://openrouter.ai/activity).
+
 New config (`apps/back/src/config.ts`), following the `FRANCE_TRAVAIL_*`
 pattern:
 - `OPENROUTER_API_KEY` — hard-required at boot, no fallback provider (same
