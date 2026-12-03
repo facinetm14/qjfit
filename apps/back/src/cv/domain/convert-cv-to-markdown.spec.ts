@@ -111,6 +111,12 @@ describe("anonymizeMarkdownCv", () => {
     expect(result).toContain("TypeScript");
   });
 
+  it("preserves dotted technical qualifications in the scoring input", () => {
+    const skills = "Skills: ASP.NET Core, asp.net, System.Collections.Generic, Vue.component";
+
+    expect(buildAnonymizedMarkdownCv(skills)).toBe(skills);
+  });
+
   it("strips the +33 (0) French phone form", () => {
     const result = anonymizeMarkdownCv("Tel: +33 (0)6 12 34 56 78");
 

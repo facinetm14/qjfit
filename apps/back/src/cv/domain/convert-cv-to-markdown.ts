@@ -83,7 +83,11 @@ const URL_PATTERN = /\b(?:https?:\/\/|www\.)\S+/gi;
 // The TLD allowlist keeps technology names such as "Node.js" or "Vue.ts"
 // from being mistaken for links while covering the usual portfolio formats.
 const BARE_DOMAIN_PATTERN =
-  /\b(?:[a-z0-9-]+\.)+(?:com|fr|net|org|dev|io|ai|me|co|uk|de|be|ch|ca|eu|info|biz)(?:\/[^\s|,;]*)?/gi;
+  /\b(?:[a-z0-9-]+\.)+(?:com|fr|net|org|dev|io|ai|me|co|uk|de|be|ch|ca|eu|info|biz)(?![\w-]|\.[\w-])(?:\/[^\s|,;]*)?/gi;
+// These .NET skills are also valid hostnames. A scheme or path makes the
+// link explicit; a standalone name carries matching signal.
+const DOTNET_SKILL = /^(?:asp|vb|ado)\.net$/i;
+
 // French phone numbers: +33/0 followed by a non-zero digit, then four
 // groups of two digits, each optionally separated by a space/dot/dash —
 // covers "06 12 34 56 78", "01.23.45.67.89", "+33 6 12 34 56 78" and
@@ -100,7 +104,7 @@ function stripPii(line: string): string {
   return line
     .replace(EMAIL_PATTERN, "")
     .replace(URL_PATTERN, "")
-    .replace(BARE_DOMAIN_PATTERN, "")
+    .replace(BARE_DOMAIN_PATTERN, (domain) => (DOTNET_SKILL.test(domain) ? domain : ""))
     .replace(FRENCH_PHONE_PATTERN, "");
 }
 
