@@ -104,6 +104,16 @@ describe("RedisMatchTicketStoreAdapter (integration)", () => {
     });
   });
 
+  it("preserves the refunded balance on a ticket with no offers sent", async () => {
+    const id = newTicketId();
+    await adapter.createPending(id, new Date("2026-07-24T10:00:00.000Z"));
+    const report = { eligible: 0, sent: 0, evaluated: 0 };
+
+    await adapter.markCompleted(id, { results: [], report }, 2);
+
+    await expect(adapter.get(id)).resolves.toMatchObject({ status: "completed", report, remaining: 2 });
+  });
+
   it("does not write when completing a ticket that has already expired", async () => {
     const setSpy = jest.spyOn(redis, "set");
 
@@ -121,13 +131,14 @@ describe("RedisMatchTicketStoreAdapter (integration)", () => {
     const createdAt = new Date("2026-07-24T10:00:00.000Z");
     await adapter.createPending(id, createdAt);
 
-    await adapter.markFailed(id, "LLM provider unavailable");
+    await adapter.markFailed(id, "LLM provider unavailable", 2);
 
     await expect(adapter.get(id)).resolves.toEqual({
       id,
       status: "failed",
       createdAt,
       error: "LLM provider unavailable",
+      remaining: 2,
     });
   });
 });

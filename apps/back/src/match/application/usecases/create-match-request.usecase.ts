@@ -17,7 +17,7 @@ import { MatchRateLimitExceededError } from "@rate-limiting/domain/errors/match-
 import type { ScoreMatchCandidatesPort } from "@scoring/application/usecases/score-match-candidates.usecase.js";
 import { buildQuerySignature } from "@fetch-runs/domain/query-signature.js";
 import type { EnsureFreshJobPoolForSignaturePort } from "@fetch-runs/application/usecases/ensure-fresh-job-pool-for-signature.usecase.js";
-import type { FetchSourceQuery } from "@fetch-runs/application/ports/fetch-source.port.js";
+import type { MatchScoringResult } from "@scoring/domain/scored-job.entity.js";
 import { PORT_TYPES } from "@shared/application/tokens.js";
 
 export interface CreateMatchRequestInput {
@@ -65,62 +65,88 @@ export class CreateMatchRequestUseCase {
       sizeBytes: input.cvFile.buffer.length,
     });
 
-    const decision = await this.rateLimiter.consume(input.ip, input.now);
+    const decision = await this.rateLimiter.reserve(input.ip, input.now);
     if (!decision.allowed) {
       throw new MatchRateLimitExceededError(decision.resetAt);
     }
 
-    const text = await this.cvTextExtractor.extract(input.cvFile);
-    const cvContext = extractCvContext(text);
-    assertCvHasTitleSignal(cvContext);
-    const cvMarkdown = buildAnonymizedMarkdownCv(text);
-    const querySignature = buildQuerySignature(cvContext);
-    const fetchSourceQuery: FetchSourceQuery = {
-      targetRole: cvContext.targetRole,
-      location: cvContext.location,
-      contractTypes: cvContext.contractTypes,
-    };
-
     const ticketId = randomUUID();
-    await this.matchTicketStore.createPending(ticketId, input.now);
-
-    queueMicrotask(() => {
-      this.runMatchPipeline(
-        ticketId,
-        cvContext,
-        cvMarkdown,
-        querySignature,
-        fetchSourceQuery,
-        input.now,
-      ).catch((error) => {
-        this.logger.error({ ticketId, err: error }, "Match pipeline failed");
-      });
-    });
+    try {
+      await this.startMatch(ticketId, input, decision.refund);
+    } catch (error) {
+      await this.refundAttempt(ticketId, decision.refund);
+      throw error;
+    }
 
     return { ticketId, remaining: decision.remaining };
   }
 
+  private async startMatch(
+    ticketId: string,
+    input: CreateMatchRequestInput,
+    refund: () => Promise<number>,
+  ): Promise<void> {
+    const text = await this.cvTextExtractor.extract(input.cvFile);
+    const cvContext = extractCvContext(text);
+    assertCvHasTitleSignal(cvContext);
+    const cvMarkdown = buildAnonymizedMarkdownCv(text);
+    await this.matchTicketStore.createPending(ticketId, input.now);
+
+    queueMicrotask(() => {
+      this.runMatchPipeline(ticketId, cvContext, cvMarkdown, input.now, refund).catch((error) => {
+        this.logger.error({ ticketId, err: error }, "Match pipeline failed");
+      });
+    });
+  }
+
   private async runMatchPipeline(
     ticketId: string,
-    cvContext: CvContext,
+    cvContext: CvContext & { targetRole: string },
     cvMarkdown: string,
-    querySignature: string,
-    query: FetchSourceQuery,
     now: Date,
+    refund: () => Promise<number>,
   ): Promise<void> {
+    let scoring: MatchScoringResult;
     try {
-      await this.ensureFreshJobPoolForSignature.execute({ querySignature, now, query });
-      const jobs = await this.jobsRepository.findMany();
-      const scoring = await this.scoreMatchCandidatesUseCase.execute({
-        cvContext,
-        cvMarkdown,
-        jobs,
+      await this.ensureFreshJobPoolForSignature.execute({
+        querySignature: buildQuerySignature(cvContext),
         now,
+        query: {
+          targetRole: cvContext.targetRole,
+          location: cvContext.location,
+          contractTypes: cvContext.contractTypes,
+        },
       });
-      await this.matchTicketStore.markCompleted(ticketId, scoring);
+      const jobs = await this.jobsRepository.findMany();
+      scoring = await this.scoreMatchCandidatesUseCase.execute({ cvContext, cvMarkdown, jobs, now });
     } catch (error) {
-      await this.matchTicketStore.markFailed(ticketId, toErrorMessage(error));
+      const remaining = await this.refundAttempt(ticketId, refund);
+      await this.matchTicketStore.markFailed(ticketId, toErrorMessage(error), remaining);
       throw error;
+    }
+
+    const { sent, evaluated } = scoring.report;
+    const remaining = evaluated === 0 ? await this.refundAttempt(ticketId, refund) : undefined;
+    if (sent > 0 && evaluated === 0) {
+      await this.matchTicketStore.markFailed(
+        ticketId,
+        "The scoring provider is unavailable. Please try again.",
+        remaining,
+      );
+      return;
+    }
+    await this.matchTicketStore.markCompleted(ticketId, scoring, remaining);
+  }
+
+  private async refundAttempt(
+    ticketId: string,
+    refund: () => Promise<number>,
+  ): Promise<number | undefined> {
+    try {
+      return await refund();
+    } catch (error) {
+      this.logger.error({ ticketId, err: error }, "Could not return the match attempt");
+      return undefined;
     }
   }
 }

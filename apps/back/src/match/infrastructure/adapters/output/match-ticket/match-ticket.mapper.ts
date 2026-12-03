@@ -18,6 +18,7 @@ type SerializedMatchTicket =
       readonly status: "failed";
       readonly createdAt: string;
       readonly error: string;
+      readonly remaining?: number;
     };
 
 function serializeScoredJob(scoredJob: ScoredJob): SerializedScoredJob {
@@ -43,11 +44,12 @@ export function serializeMatchTicket(ticket: MatchTicket): string {
       status: "completed",
       results: ticket.results.map(serializeScoredJob),
       report: ticket.report,
+      remaining: ticket.remaining,
     });
   }
 
   if (ticket.status === "failed") {
-    return JSON.stringify({ ...base, status: "failed", error: ticket.error });
+    return JSON.stringify({ ...base, status: "failed", error: ticket.error, remaining: ticket.remaining });
   }
 
   return JSON.stringify({ ...base, status: "pending" });
@@ -58,13 +60,14 @@ export function deserializeMatchTicket(json: string): MatchTicket {
   const createdAt = new Date(record.createdAt);
 
   if (record.status === "completed") {
-    const { id, status, results, report } = record;
+    const { id, status, results, report, remaining } = record;
     return {
       id,
       status,
       createdAt,
       results: results.map(deserializeScoredJob),
       ...(report === undefined ? {} : { report }),
+      ...(remaining === undefined ? {} : { remaining }),
     };
   }
 
@@ -74,6 +77,7 @@ export function deserializeMatchTicket(json: string): MatchTicket {
       status: "failed",
       createdAt,
       error: record.error,
+      ...(record.remaining === undefined ? {} : { remaining: record.remaining }),
     };
   }
 

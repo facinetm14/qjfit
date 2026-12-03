@@ -1,5 +1,5 @@
 import { CreateMatchRequestUseCase } from "./create-match-request.usecase.js";
-import type { RateLimiterPort } from "@rate-limiting/application/ports/rate-limiter.port.js";
+import type { MatchAttemptDecision, RateLimiterPort } from "@rate-limiting/application/ports/rate-limiter.port.js";
 import type { RateLimitDecision } from "@rate-limiting/domain/rate-limit-decision.entity.js";
 import type {
   CvFile,
@@ -28,10 +28,13 @@ import { MatchRateLimitExceededError } from "@rate-limiting/domain/errors/match-
 class FakeRateLimiter implements RateLimiterPort {
   constructor(private readonly decision: RateLimitDecision) {}
   calls: Array<{ ip: string; now: Date }> = [];
+  readonly refund = jest.fn(async () => this.decision.remaining + 1);
 
-  async consume(ip: string, now: Date): Promise<RateLimitDecision> {
+  async reserve(ip: string, now: Date): Promise<MatchAttemptDecision> {
     this.calls.push({ ip, now });
-    return this.decision;
+    return this.decision.allowed
+      ? { ...this.decision, allowed: true, refund: this.refund }
+      : { ...this.decision, allowed: false };
   }
 }
 
@@ -52,7 +55,7 @@ class FakeMatchTicketStore implements MatchTicketStorePort {
     this.tickets.set(id, { id, status: "pending", createdAt });
   }
 
-  async markCompleted(id: string, scoring: MatchScoringResult): Promise<void> {
+  async markCompleted(id: string, scoring: MatchScoringResult, remaining?: number): Promise<void> {
     const existing = this.tickets.get(id);
     if (!existing) return;
     this.tickets.set(id, {
@@ -60,10 +63,11 @@ class FakeMatchTicketStore implements MatchTicketStorePort {
       status: "completed",
       createdAt: existing.createdAt,
       ...scoring,
+      ...(remaining === undefined ? {} : { remaining }),
     });
   }
 
-  async markFailed(id: string, error: string): Promise<void> {
+  async markFailed(id: string, error: string, remaining?: number): Promise<void> {
     const existing = this.tickets.get(id);
     if (!existing) return;
     this.tickets.set(id, {
@@ -71,6 +75,7 @@ class FakeMatchTicketStore implements MatchTicketStorePort {
       status: "failed",
       createdAt: existing.createdAt,
       error,
+      ...(remaining === undefined ? {} : { remaining }),
     });
   }
 
@@ -176,6 +181,37 @@ function flushMicrotasks(): Promise<void> {
 }
 
 describe("CreateMatchRequestUseCase", () => {
+  it.each([
+    { sent: 0, expected: { status: "completed", results: [], remaining: 2 } },
+    { sent: 1, expected: {
+      status: "failed",
+      error: "The scoring provider is unavailable. Please try again.",
+      remaining: 2,
+    } },
+  ])("returns an attempt when no scores are usable and $sent offers were sent", async ({ sent, expected }) => {
+    const tickets = new FakeMatchTicketStore();
+    const rateLimiter = new FakeRateLimiter(allowedDecision());
+    const useCase = new CreateMatchRequestUseCase(
+      rateLimiter,
+      new FakeCvTextExtractor(),
+      tickets,
+      new FakeJobsRepository(),
+      new FakeEnsureFreshJobPoolForSignature(),
+      { execute: async () => ({ results: [], report: { eligible: sent, sent, evaluated: 0 } }) },
+      new FakeLogger(),
+    );
+
+    const { ticketId } = await useCase.execute({
+      cvFile: { buffer: Buffer.from("cv"), mimeType: "application/pdf" },
+      ip: "203.0.113.5",
+      now: new Date("2026-07-24T10:00:00.000Z"),
+    });
+
+    await flushMicrotasks();
+    expect(await tickets.get(ticketId)).toMatchObject(expected);
+    expect(rateLimiter.refund).toHaveBeenCalledTimes(1);
+  });
+
   it("returns a ticket id immediately without waiting for the candidate lookup", async () => {
     const matchTicketStore = new FakeMatchTicketStore();
     const jobsRepository = new FakeJobsRepository([buildJob()]);

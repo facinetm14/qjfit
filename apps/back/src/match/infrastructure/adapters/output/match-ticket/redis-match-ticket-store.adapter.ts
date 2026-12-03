@@ -25,6 +25,7 @@ export class RedisMatchTicketStoreAdapter implements MatchTicketStorePort {
   async markCompleted(
     id: string,
     scoring: MatchScoringResult,
+    remaining?: number,
   ): Promise<void> {
     const existing = await this.get(id);
     if (!existing) {
@@ -35,10 +36,11 @@ export class RedisMatchTicketStoreAdapter implements MatchTicketStorePort {
       status: "completed",
       createdAt: existing.createdAt,
       ...scoring,
+      ...(remaining === undefined ? {} : { remaining }),
     });
   }
 
-  async markFailed(id: string, error: string): Promise<void> {
+  async markFailed(id: string, error: string, remaining?: number): Promise<void> {
     const existing = await this.get(id);
     if (!existing) {
       return;
@@ -48,6 +50,7 @@ export class RedisMatchTicketStoreAdapter implements MatchTicketStorePort {
       status: "failed",
       createdAt: existing.createdAt,
       error,
+      ...(remaining === undefined ? {} : { remaining }),
     });
   }
 

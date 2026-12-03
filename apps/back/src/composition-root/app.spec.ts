@@ -4,7 +4,7 @@ import { createApp, type AppDependencies } from "./app.js";
 import { CreateMatchRequestUseCase } from "@match/application/usecases/create-match-request.usecase.js";
 import { GetMatchTicketUseCase } from "@match/application/usecases/get-match-ticket.usecase.js";
 import { PreviewCvTextUseCase } from "@cv/application/usecases/preview-cv-text.usecase.js";
-import type { RateLimiterPort } from "@rate-limiting/application/ports/rate-limiter.port.js";
+import type { MatchAttemptDecision, RateLimiterPort } from "@rate-limiting/application/ports/rate-limiter.port.js";
 import type { PreviewRateLimiterPort } from "@rate-limiting/application/ports/preview-rate-limiter.port.js";
 import type { RateLimitDecision } from "@rate-limiting/domain/rate-limit-decision.entity.js";
 import type {
@@ -40,14 +40,22 @@ class FakeRateLimiter implements RateLimiterPort {
   private readonly countsByIp = new Map<string, number>();
   calls: string[] = [];
 
-  async consume(ip: string): Promise<RateLimitDecision> {
+  async reserve(ip: string): Promise<MatchAttemptDecision> {
     this.calls.push(ip);
     const count = (this.countsByIp.get(ip) ?? 0) + 1;
+    const resetAt = new Date("2026-07-25T00:00:00.000Z");
+    if (count > MAX_MATCH_REQUESTS_PER_DAY) return { allowed: false, remaining: 0, resetAt };
+
     this.countsByIp.set(ip, count);
     return {
-      allowed: count <= MAX_MATCH_REQUESTS_PER_DAY,
-      remaining: Math.max(0, MAX_MATCH_REQUESTS_PER_DAY - count),
-      resetAt: new Date("2026-07-25T00:00:00.000Z"),
+      allowed: true,
+      remaining: MAX_MATCH_REQUESTS_PER_DAY - count,
+      resetAt,
+      refund: async () => {
+        const updated = (this.countsByIp.get(ip) ?? 0) - 1;
+        this.countsByIp.set(ip, updated);
+        return MAX_MATCH_REQUESTS_PER_DAY - updated;
+      },
     };
   }
 }
@@ -90,7 +98,7 @@ class FakeMatchTicketStore implements MatchTicketStorePort {
     this.tickets.set(id, { id, status: "pending", createdAt });
   }
 
-  async markCompleted(id: string, scoring: MatchScoringResult): Promise<void> {
+  async markCompleted(id: string, scoring: MatchScoringResult, remaining?: number): Promise<void> {
     const existing = this.tickets.get(id);
     if (!existing) return;
     this.tickets.set(id, {
@@ -98,10 +106,11 @@ class FakeMatchTicketStore implements MatchTicketStorePort {
       status: "completed",
       createdAt: existing.createdAt,
       ...scoring,
+      ...(remaining === undefined ? {} : { remaining }),
     });
   }
 
-  async markFailed(id: string, error: string): Promise<void> {
+  async markFailed(id: string, error: string, remaining?: number): Promise<void> {
     const existing = this.tickets.get(id);
     if (!existing) return;
     this.tickets.set(id, {
@@ -109,6 +118,7 @@ class FakeMatchTicketStore implements MatchTicketStorePort {
       status: "failed",
       createdAt: existing.createdAt,
       error,
+      ...(remaining === undefined ? {} : { remaining }),
     });
   }
 
@@ -287,6 +297,47 @@ describe("createApp", () => {
       );
     });
 
+    maybeIt.each([
+      {
+        jobs: [],
+        expected: { status: "completed", report: { eligible: 0, sent: 0, evaluated: 0 } },
+      },
+      {
+        jobs: [buildJob()],
+        expected: {
+          status: "failed",
+          error: "The scoring provider is unavailable. Please try again.",
+        },
+      },
+    ])("returns an attempt on a $expected.status ticket without results", async ({ jobs, expected }) => {
+      const scoreMatchCandidates: ScoreMatchCandidatesPort = {
+        async execute() {
+          return {
+            results: [],
+            report: { eligible: jobs.length, sent: jobs.length, evaluated: 0 },
+          };
+        },
+      };
+      const app = createApp(pino({ enabled: false }), buildDeps({ jobs, scoreMatchCandidates }));
+      const upload = () =>
+        request(app)
+          .post("/api/match")
+          .attach("cv", Buffer.from("%PDF-1.4 fake cv"), {
+            filename: "cv.pdf",
+            contentType: "application/pdf",
+          });
+
+      const first = await upload();
+      expect(first.status).toBe(202);
+      await flushMicrotasks();
+      const ticket = await request(app).get(`/api/match/${first.body.ticketId}`);
+      expect(ticket.body).toMatchObject({ ...expected, remaining: MAX_MATCH_REQUESTS_PER_DAY });
+
+      const next = await upload();
+      expect(next.status).toBe(202);
+      expect(next.body.remaining).toBe(first.body.remaining);
+    });
+
     it("previews the exact provider markdown without consuming a daily attempt", async () => {
       const logger = pino({ enabled: false });
       const rateLimiter = new FakeRateLimiter();
@@ -457,12 +508,14 @@ describe("createApp", () => {
       );
       const app = createApp(logger, buildDeps({ jobs, scoreMatchCandidates }));
 
-      const postResponse = await request(app)
-        .post("/api/match")
-        .attach("cv", Buffer.from("%PDF-1.4 fake cv"), {
-          filename: "cv.pdf",
-          contentType: "application/pdf",
-        });
+      const upload = () =>
+        request(app)
+          .post("/api/match")
+          .attach("cv", Buffer.from("%PDF-1.4 fake cv"), {
+            filename: "cv.pdf",
+            contentType: "application/pdf",
+          });
+      const postResponse = await upload();
 
       await flushMicrotasks();
 
@@ -482,6 +535,10 @@ describe("createApp", () => {
       ).toBe(true);
 
       expect(batchesReceived.map((batch) => batch.length)).toEqual([4, 4, 2]);
+
+      const next = await upload();
+      expect(next.status).toBe(202);
+      expect(next.body.remaining).toBe(MAX_MATCH_REQUESTS_PER_DAY - 2);
     });
 
     maybeIt("returns 404 when polling an unknown ticket id", async () => {

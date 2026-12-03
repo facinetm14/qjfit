@@ -12,6 +12,7 @@ export interface CompletedMatchTicket {
   readonly createdAt: Date;
   readonly results: readonly ScoredJob[];
   readonly report?: ScoringReport;
+  readonly remaining?: number;
 }
 
 export interface FailedMatchTicket {
@@ -19,6 +20,7 @@ export interface FailedMatchTicket {
   readonly status: "failed";
   readonly createdAt: Date;
   readonly error: string;
+  readonly remaining?: number;
 }
 
 export type MatchTicket =
