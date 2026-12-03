@@ -8,6 +8,13 @@ import {
 } from "@rate-limiting/domain/rate-limit-policy.js";
 import { TYPES } from "@composition-root/container/types.js";
 
+// The counter and its expiry must survive client disconnects together.
+const consumePreview = `
+  local count = redis.call('INCR', KEYS[1])
+  redis.call('PEXPIRE', KEYS[1], ARGV[1], 'NX')
+  return count
+`;
+
 function toWindowStartMs(now: Date): number {
   return Math.floor(now.getTime() / PREVIEW_WINDOW_MS) * PREVIEW_WINDOW_MS;
 }
@@ -22,9 +29,9 @@ export class RedisPreviewRateLimiterAdapter implements PreviewRateLimiterPort {
 
   async consume(ip: string, now: Date): Promise<RateLimitDecision> {
     const key = buildKey(ip, now);
-    const count = await this.redis.incr(key);
-    if (count === 1) {
-      await this.redis.pexpire(key, PREVIEW_WINDOW_MS);
+    const count = await this.redis.eval(consumePreview, 1, key, PREVIEW_WINDOW_MS);
+    if (typeof count !== "number") {
+      throw new Error("Redis returned an invalid preview counter");
     }
 
     return {
