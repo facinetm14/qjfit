@@ -80,9 +80,9 @@ describe("RedisRateLimiterAdapter (integration)", () => {
 
     const reservation = allowed[0];
     if (!reservation?.allowed) throw new Error("Expected an allowed reservation");
-    expect(await reservation.refund()).toBe(1);
+    expect(await reservation.refund(now)).toBe(1);
     expect((await adapter.reserve(ip, now)).remaining).toBe(0);
-    expect(await reservation.refund()).toBe(0);
+    expect(await reservation.refund(now)).toBe(0);
     expect(await redis.get(buildKey(ip, now))).toBe(String(MAX_MATCH_REQUESTS_PER_DAY));
   });
 
@@ -98,7 +98,22 @@ describe("RedisRateLimiterAdapter (integration)", () => {
     expect(day1Decision.remaining).toBe(MAX_MATCH_REQUESTS_PER_DAY - 1);
     expect(day2Decision.remaining).toBe(MAX_MATCH_REQUESTS_PER_DAY - 1);
     if (!day1Decision.allowed) throw new Error("Expected an allowed reservation");
-    await day1Decision.refund();
+    await day1Decision.refund(day2);
     expect(await redis.get(buildKey(ip, day2))).toBe("1");
+  });
+
+  it("reports the new day's balance after refunding a prior-day reservation", async () => {
+    const ip = randomUUID();
+    const beforeMidnight = new Date("2026-07-24T23:59:55.000Z");
+    const afterMidnight = new Date("2026-07-25T00:00:00.000Z");
+    keysToClean.push(buildKey(ip, beforeMidnight), buildKey(ip, afterMidnight));
+    const priorAttempt = await adapter.reserve(ip, beforeMidnight);
+    if (!priorAttempt.allowed) throw new Error("Expected an allowed reservation");
+    await adapter.reserve(ip, afterMidnight);
+    await adapter.reserve(ip, afterMidnight);
+
+    expect(await priorAttempt.refund(afterMidnight)).toBe(0);
+    expect(await priorAttempt.refund(afterMidnight)).toBe(0);
+    expect((await adapter.reserve(ip, afterMidnight)).allowed).toBe(false);
   });
 });

@@ -24,12 +24,13 @@ const reserveAttempt = `
   return count
 `;
 
+// The reservation and current balance can belong to different UTC days.
 const refundAttempt = `
   local count = tonumber(redis.call('GET', KEYS[1]) or '0')
   if redis.call('DEL', KEYS[2]) == 1 and count > 0 then
-    count = redis.call('DECR', KEYS[1])
+    redis.call('DECR', KEYS[1])
   end
-  return count
+  return tonumber(redis.call('GET', KEYS[3]) or '0')
 `;
 
 function readCount(value: unknown): number {
@@ -44,7 +45,8 @@ export class RedisRateLimiterAdapter implements RateLimiterPort {
   constructor(@inject(TYPES.RedisClient) private readonly redis: Redis) {}
 
   async reserve(ip: string, now: Date): Promise<MatchAttemptDecision> {
-    const key = `match-rate-limit:${ip}:${toCalendarDateKey(now)}`;
+    const prefix = `match-rate-limit:${ip}:`;
+    const key = prefix + toCalendarDateKey(now);
     const receipt = `${key}:reservation:${randomUUID()}`;
     const ttl = msUntilNextMidnightUtc(now);
     const resetAt = new Date(now.getTime() + ttl);
@@ -57,8 +59,11 @@ export class RedisRateLimiterAdapter implements RateLimiterPort {
       allowed: true,
       remaining: Math.max(0, MAX_MATCH_REQUESTS_PER_DAY - count),
       resetAt,
-      refund: async () => {
-        const updated = readCount(await this.redis.eval(refundAttempt, 2, key, receipt));
+      refund: async (settledAt) => {
+        const currentKey = prefix + toCalendarDateKey(settledAt);
+        const updated = readCount(
+          await this.redis.eval(refundAttempt, 3, key, receipt, currentKey),
+        );
         return Math.max(0, MAX_MATCH_REQUESTS_PER_DAY - updated);
       },
     };

@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { inject, injectable } from "inversify";
-import type { RateLimiterPort } from "@rate-limiting/application/ports/rate-limiter.port.js";
+import type {
+  RateLimiterPort,
+  RefundMatchAttempt,
+} from "@rate-limiting/application/ports/rate-limiter.port.js";
 import type {
   CvFile,
   CvTextExtractorPort,
@@ -84,7 +87,7 @@ export class CreateMatchRequestUseCase {
   private async startMatch(
     ticketId: string,
     input: CreateMatchRequestInput,
-    refund: () => Promise<number>,
+    refund: RefundMatchAttempt,
   ): Promise<void> {
     const text = await this.cvTextExtractor.extract(input.cvFile);
     const cvContext = extractCvContext(text);
@@ -104,7 +107,7 @@ export class CreateMatchRequestUseCase {
     cvContext: CvContext & { targetRole: string },
     cvMarkdown: string,
     now: Date,
-    refund: () => Promise<number>,
+    refund: RefundMatchAttempt,
   ): Promise<void> {
     let scoring: MatchScoringResult;
     try {
@@ -140,10 +143,10 @@ export class CreateMatchRequestUseCase {
 
   private async refundAttempt(
     ticketId: string,
-    refund: () => Promise<number>,
+    refund: RefundMatchAttempt,
   ): Promise<number | undefined> {
     try {
-      return await refund();
+      return await refund(new Date());
     } catch (error) {
       this.logger.error({ ticketId, err: error }, "Could not return the match attempt");
       return undefined;
