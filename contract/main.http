@@ -4,7 +4,7 @@
 GET {{baseUrl}}/health
 
 ### Correspondance — prévisualiser le texte destiné à la notation
-# Renvoie le Markdown anonymisé sans consommer d’essai de correspondance.
+# Renvoie { markdown, targetRole } sans consommer d’essai de correspondance.
 POST {{baseUrl}}/api/match/preview
 Content-Type: multipart/form-data; boundary=----boundary
 
@@ -28,6 +28,36 @@ Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.doc
 
 < ../apps/back/src/cv/infrastructure/adapters/output/cv-parsing/fixtures/minimal-cv.docx
 ------boundary--
+
+### Correspondance — déposer un CV avec préférences avant notation
+# Champs indépendants et facultatifs : poste recherché, publication (24/48/72 h),
+# mode de travail (Full/Hybrid/OnSite) et salaire fixe annuel brut minimum en euros.
+# Un filtre de date ou de salaire exclut les offres sans valeur connue.
+POST {{baseUrl}}/api/match
+Content-Type: multipart/form-data; boundary=----criteria
+
+------criteria
+Content-Disposition: form-data; name="targetRole"
+
+Développeur backend
+------criteria
+Content-Disposition: form-data; name="publishedWithinHours"
+
+48
+------criteria
+Content-Disposition: form-data; name="remotePolicy"
+
+Hybrid
+------criteria
+Content-Disposition: form-data; name="minimumSalary"
+
+45000
+------criteria
+Content-Disposition: form-data; name="cv"; filename="minimal-cv.docx"
+Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document
+
+< ../apps/back/src/cv/infrastructure/adapters/output/cv-parsing/fixtures/minimal-cv.docx
+------criteria--
 
 ### Correspondance — consulter le ticket obtenu au dépôt
 # Remplacer la valeur ci-dessous par le ticketId reçu. La consultation est

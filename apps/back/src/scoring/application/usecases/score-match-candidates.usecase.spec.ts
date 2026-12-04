@@ -350,17 +350,15 @@ describe("ScoreMatchCandidatesUseCase", () => {
     expect(logger.errors[0]?.context).toMatchObject({ jobId: "some-other-job-id" });
   });
 
-  it("ranks results by ranking_score = score * exp(-daysSincePosted/decayDays), most relevant first", async () => {
-    const recentLowScore = buildJob({
-      id: "recent-low",
-      fetchedAt: new Date("2026-07-23T00:00:00.000Z"),
-    });
-    const oldHighScore = buildJob({
-      id: "old-high",
-      fetchedAt: new Date("2026-01-01T00:00:00.000Z"),
-    });
+  it("ranks by score, then source publication, with unknown dates last", async () => {
+    const jobs = [
+      buildJob({ id: "unknown", publishedAt: null }),
+      buildJob({ id: "old-high", publishedAt: new Date("2026-01-01T00:00:00.000Z") }),
+      buildJob({ id: "newer-high", publishedAt: new Date("2026-02-01T00:00:00.000Z") }),
+      buildJob({ id: "recent-low", publishedAt: new Date("2026-07-23T00:00:00.000Z") }),
+    ];
     const scoringProvider: ScoringProviderPort = {
-      scoreBatch: async (cvMarkdown, batch) =>
+      scoreBatch: async (_cvMarkdown, batch) =>
         batch.map((job) => buildScoreResult(job.id, { score: job.id === "recent-low" ? 40 : 90 })),
     };
     const useCase = new ScoreMatchCandidatesUseCase(
@@ -373,12 +371,11 @@ describe("ScoreMatchCandidatesUseCase", () => {
     const results = await useCase.execute({
       cvContext: buildCvContext(),
       cvMarkdown: "## EXPERIENCE",
-      jobs: [oldHighScore, recentLowScore],
+      jobs,
       now,
     });
 
-    expect(results.map((r) => r.job.id)).toEqual(["recent-low", "old-high"]);
-    expect(results[0]?.rankingScore).toBeGreaterThan(results[1]?.rankingScore ?? 0);
+    expect(results.map((r) => r.job.id)).toEqual(["newer-high", "old-high", "unknown", "recent-low"]);
   });
 
   it("invokes the scoring provider with the anonymized markdown CV, not just the jobs", async () => {

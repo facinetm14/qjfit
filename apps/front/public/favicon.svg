@@ -1,4 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="7" fill="#4f46e5"/>
-  <text x="16" y="22" font-family="system-ui, sans-serif" font-size="17" font-weight="700" fill="#fff" text-anchor="middle">Q</text>
+  <g fill="#674499" transform="translate(0 6) skewY(-18)">
+    <rect x="1" y="6" width="8" height="20" rx="2"/>
+    <rect x="12" y="2" width="8" height="28" rx="2"/>
+    <rect x="23" y="8" width="8" height="15" rx="2"/>
+  </g>
 </svg>

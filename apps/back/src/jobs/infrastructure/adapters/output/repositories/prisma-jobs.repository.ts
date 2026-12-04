@@ -22,6 +22,7 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
     const existing = await this.findDuplicate(input);
     if (existing) {
       await this.enrichIfIncomplete(existing, input.description);
+      await this.refreshSourceMetadata(existing, input);
       return null;
     }
 
@@ -39,6 +40,9 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
           sourceJobId: input.sourceJobId,
           dedupKey: input.dedupKey,
           fetchedAt: input.fetchedAt,
+          publishedAt: input.publishedAt,
+          salaryMin: input.salaryMin,
+          salaryMax: input.salaryMax,
         },
       });
 
@@ -50,6 +54,7 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
       const winner = await this.findDuplicate(input);
       if (winner) {
         await this.enrichIfIncomplete(winner, input.description);
+        await this.refreshSourceMetadata(winner, input);
       }
       return null;
     }
@@ -64,7 +69,7 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
     const duplicates = await this.prisma.job.findMany({
       where: {
         OR: [
-          { dedupKey: input.dedupKey },
+          { dedupKey: input.dedupKey, contractType: input.contractType },
           ...(input.sourceJobId
             ? [{ source: input.source, sourceJobId: input.sourceJobId }]
             : []),
@@ -80,6 +85,28 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
       input.sourceJobId && job.source === input.source && job.sourceJobId === input.sourceJobId,
     );
     return sourceMatch ?? duplicates[0];
+  }
+
+  private async refreshSourceMetadata(
+    existing: Pick<Job, "id" | "source" | "sourceJobId">,
+    input: NormalizedJobInput,
+  ): Promise<void> {
+    if (!input.sourceJobId || existing.source !== input.source || existing.sourceJobId !== input.sourceJobId) return;
+    if (input.publishedAt) {
+      await this.prisma.job.updateMany({
+        where: { id: existing.id, publishedAt: null },
+        data: { publishedAt: input.publishedAt },
+      });
+    }
+    await this.prisma.job.updateMany({
+      where: { id: existing.id },
+      data: {
+        contractType: input.contractType,
+        remotePolicy: input.remotePolicy,
+        salaryMin: input.salaryMin ?? null,
+        salaryMax: input.salaryMax ?? null,
+      },
+    });
   }
 
   private async enrichIfIncomplete(

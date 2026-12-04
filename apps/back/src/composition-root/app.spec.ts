@@ -283,6 +283,42 @@ describe("createApp", () => {
       );
     });
 
+    maybeIt("uses multipart search preferences before scoring and returns the qualifying offer", async () => {
+      const current = new Date(Date.now() - 3_600_000);
+      const jobs = [
+        buildJob({ id: "qualified", publishedAt: current, salaryMax: 45000 }),
+        buildJob({ id: "unknown-publication", publishedAt: null, salaryMax: 47000 }),
+        buildJob({ id: "lower-salary", publishedAt: current, salaryMax: 44000 }),
+        buildJob({ id: "hybrid", publishedAt: current, salaryMax: 47000, remotePolicy: "Hybrid" }),
+      ];
+      const scoreMatchCandidates = new FakeScoreMatchCandidates();
+      const app = createApp(pino({ enabled: false }), buildDeps({ jobs, scoreMatchCandidates }));
+      const submitted = await request(app)
+        .post("/api/match")
+        .field("targetRole", "Data Engineer")
+        .field("publishedWithinHours", "48")
+        .field("remotePolicy", "Full")
+        .field("minimumSalary", "45000")
+        .attach("cv", Buffer.from("%PDF-1.4 fake cv"), {
+          filename: "cv.pdf",
+          contentType: "application/pdf",
+        });
+
+      expect(submitted.status).toBe(202);
+      await flushMicrotasks();
+
+      expect(scoreMatchCandidates.calls[0]).toMatchObject({
+        cvContext: { targetRole: "Data Engineer", salaryFloor: 45000 },
+        preferences: { targetRole: "Data Engineer", minimumSalary: 45000 },
+        jobs: [{ id: "qualified" }],
+      });
+      const ticket = await request(app).get(`/api/match/${submitted.body.ticketId}`);
+      expect(ticket.body).toMatchObject({
+        status: "completed",
+        results: [{ job: { id: "qualified", publishedAt: current.toISOString(), salaryMax: 45000 } }],
+      });
+    });
+
     it("previews the exact provider markdown without consuming a daily attempt", async () => {
       const logger = pino({ enabled: false });
       const rateLimiter = new FakeRateLimiter();
@@ -317,7 +353,7 @@ describe("createApp", () => {
 
       expect(previewResponse.status).toBe(200);
       expect(previewResponse.headers["cache-control"]).toBe("no-store");
-      expect(previewResponse.body).toEqual({
+      expect(previewResponse.body).toMatchObject({
         markdown: [
           "Jean Dupont",
           "",

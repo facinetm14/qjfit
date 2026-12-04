@@ -1,78 +1,59 @@
 <template>
   <header class="site-header">
-    <div class="wrap">
-      <div class="wordmark">QJ<span>FIT</span></div>
-      <div class="quota-pill" :data-empty="checksLeft <= 0">
-        {{ quotaLabel }}
-      </div>
+    <div class="bar">
+      <a class="brand" href="#accueil" aria-label="QJFit, accueil">
+        <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>QJFit
+      </a>
+      <nav aria-label="Navigation principale">
+        <a href="#accueil" :aria-current="page === 'accueil' ? 'page' : undefined">Accueil</a>
+        <a href="#exemple" :aria-current="page === 'exemple' ? 'page' : undefined">Exemple</a>
+        <a v-if="analysisLink" :href="analysisLink" :aria-current="page === 'analysis' ? 'page' : undefined">
+          Mon analyse
+        </a>
+      </nav>
+      <button type="button" class="theme" :aria-pressed="dark" @click="toggleTheme">
+        <span aria-hidden="true">{{ dark ? '☀' : '☾' }}</span><span>Thème sombre</span>
+      </button>
     </div>
   </header>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 
-const props = defineProps<{ checksLeft: number }>();
+interface Props {
+  page: 'accueil' | 'exemple' | 'analysis';
+  analysisLink: string | null;
+}
 
-const quotaLabel = computed(() => {
-  if (props.checksLeft <= 0) return '0 CHECKS LEFT TODAY';
-  const noun = props.checksLeft === 1 ? 'CHECK' : 'CHECKS';
-  return `${props.checksLeft} ${noun} LEFT TODAY`;
-});
-</script>
+defineProps<Props>();
 
-<style scoped>
-.site-header {
-  position: relative;
-  z-index: 2;
-  border-bottom: 1px solid var(--ink-line);
-  padding: var(--space-5) 0;
+const dark = ref(false);
+const system = window.matchMedia('(prefers-color-scheme: dark)');
+let preference: 'light' | 'dark' | null = null;
+
+function applyTheme() {
+  dark.value = preference ? preference === 'dark' : system.matches;
+  document.documentElement.dataset.theme = dark.value ? 'dark' : 'light';
 }
-.site-header .wrap {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-4);
-  flex-wrap: wrap;
-}
-.wordmark {
-  font-family: var(--font-mono);
-  font-weight: 700;
-  font-size: 1.05rem;
-  letter-spacing: 0.06em;
-  color: var(--cream-text);
-}
-.wordmark span {
-  color: var(--stamp-blue-bright);
-}
-.tagline {
-  margin: 0 auto 0 var(--space-6);
-  font-family: var(--font-display);
-  font-style: italic;
-  font-weight: 400;
-  color: var(--dim-text);
-  font-size: 0.95rem;
-}
-@media (max-width: 640px) {
-  .tagline {
-    display: none;
+
+function toggleTheme() {
+  preference = dark.value ? 'light' : 'dark';
+  applyTheme();
+  try {
+    localStorage.setItem('qjfit-theme', preference);
+  } catch {
+    // The chosen theme remains active during this visit.
   }
 }
-.quota-pill {
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  letter-spacing: 0.06em;
-  color: var(--cream-text);
-  border: 1px dashed rgba(233, 228, 209, 0.35);
-  border-radius: 999px;
-  padding: var(--space-2) var(--space-4);
-  white-space: nowrap;
-  transition:
-    border-color 0.3s ease,
-    color 0.3s ease;
+
+try {
+  const saved = localStorage.getItem('qjfit-theme');
+  if (saved === 'light' || saved === 'dark') preference = saved;
+} catch {
+  // The system preference still applies when browser storage is unavailable.
 }
-.quota-pill[data-empty='true'] {
-  color: var(--score-low);
-  border-color: rgba(156, 43, 31, 0.55);
-}
-</style>
+applyTheme();
+onMounted(() => system.addEventListener('change', applyTheme));
+onUnmounted(() => system.removeEventListener('change', applyTheme));
+</script>

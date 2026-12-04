@@ -38,6 +38,10 @@ export interface MatchedJob {
   readonly source: string;
   readonly score: number;
   readonly daysAgo: number;
+  readonly publishedAt?: string | null;
+  readonly salaryMin?: number | null;
+  readonly salaryMax?: number | null;
+  readonly citation?: string;
   readonly summary: string;
   readonly reasons: readonly string[];
   readonly gaps: readonly string[];
@@ -65,12 +69,36 @@ export function remotePolicyLabel(remote: RemotePolicy): string {
   return REMOTE_POLICY_LABELS[remote];
 }
 
+const CONTRACT_LABELS: Record<ContractType, string> = {
+  CDI: "CDI",
+  CDD: "CDD",
+  Freelance: "Freelance",
+  Internship: "Stage",
+  Apprenticeship: "Alternance",
+  Other: "Contrat non précisé",
+};
+
+export function contractLabel(contract: ContractType): string {
+  return CONTRACT_LABELS[contract];
+}
+
+const RESULT_REMOTE_LABELS: Record<RemotePolicy, string> = {
+  Full: "Intégral",
+  Hybrid: "Hybride",
+  OnSite: "Sur site",
+  Unknown: "Mode non précisé",
+};
+
+export function remoteLabel(remote: RemotePolicy): string {
+  return RESULT_REMOTE_LABELS[remote];
+}
+
 const RECENCY_WINDOW_LABELS: Record<RecencyWindow, string> = {
-  all: "Any time",
-  "24h": "Past 24 hours",
-  "3d": "Past 3 days",
-  "7d": "Past 7 days",
-  "14d": "Past 14 days",
+  all: "Toutes les dates",
+  "24h": "Dernières 24 h",
+  "3d": "Derniers 3 jours",
+  "7d": "Derniers 7 jours",
+  "14d": "Derniers 14 jours",
 };
 
 export function recencyWindowLabel(window: RecencyWindow): string {

@@ -17,6 +17,9 @@ interface PrismaJobRecord {
   readonly sourceJobId: string | null;
   readonly dedupKey: string;
   readonly fetchedAt: Date;
+  readonly publishedAt?: Date | null;
+  readonly salaryMin?: number | null;
+  readonly salaryMax?: number | null;
 }
 
 export function toDomainJob(record: PrismaJobRecord): Job {
@@ -33,5 +36,8 @@ export function toDomainJob(record: PrismaJobRecord): Job {
     sourceJobId: record.sourceJobId,
     dedupKey: record.dedupKey,
     fetchedAt: record.fetchedAt,
+    publishedAt: record.publishedAt ?? null,
+    salaryMin: record.salaryMin ?? null,
+    salaryMax: record.salaryMax ?? null,
   };
 }

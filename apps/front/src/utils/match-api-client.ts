@@ -5,13 +5,15 @@ import type {
   ApiRateLimitExceededResponse
 } from '../types/match-api.js';
 
+import type { SearchCriteria } from "../types/search-criteria.js";
+
 export type SubmitCvMatchResult =
   | { readonly kind: 'accepted'; readonly response: ApiCreateMatchResponse }
   | { readonly kind: 'rate-limited'; readonly response: ApiRateLimitExceededResponse }
   | { readonly kind: 'error'; readonly message: string };
 
 export type FetchCvPreviewResult =
-  | { readonly kind: 'ok'; readonly markdown: string }
+  | { readonly kind: 'ok'; readonly markdown: string; readonly targetRole?: string | null }
   | { readonly kind: 'error'; readonly message: string };
 
 const PREVIEW_ERROR_MESSAGE = 'Unable to preview your CV text. Please try again.';
@@ -27,15 +29,18 @@ export async function fetchCvPreview(file: File): Promise<FetchCvPreviewResult> 
       return { kind: 'error', message: body.error ?? PREVIEW_ERROR_MESSAGE };
     }
     const body = (await response.json()) as ApiCvPreviewResponse;
-    return { kind: 'ok', markdown: body.markdown };
+    return { kind: 'ok', markdown: body.markdown, ...(body.targetRole !== undefined ? { targetRole: body.targetRole } : {}) };
   } catch {
     return { kind: 'error', message: PREVIEW_ERROR_MESSAGE };
   }
 }
 
-export async function submitCvMatch(file: File): Promise<SubmitCvMatchResult> {
+export async function submitCvMatch(file: File, criteria: SearchCriteria = {}): Promise<SubmitCvMatchResult> {
   const formData = new FormData();
   formData.append('cv', file);
+  for (const [field, value] of Object.entries(criteria)) {
+    if (value !== undefined) formData.append(field, String(value));
+  }
   const response = await fetch('/api/match', { method: 'POST', body: formData });
 
   if (response.status === 429) {

@@ -1,139 +1,93 @@
 <template>
-  <section>
-    <p class="eyebrow">Match complete</p>
-    <h1 class="headline" style="font-size: clamp(1.8rem, 3vw + 1rem, 2.6rem)">Your shortlist.</h1>
-
-    <div class="results-top">
-      <div class="results-count"><b>{{ filteredJobs.length }}</b> of {{ poolTotal }} roles matched</div>
-      <div class="spacer" />
-      <select class="sort-select" v-model="sortOrder" aria-label="Sort results">
-        <option value="score">Sort: score, high → low</option>
-        <option value="date">Sort: newest first</option>
-      </select>
-      <button class="btn btn-ghost export-btn" type="button" :disabled="filteredJobs.length === 0" @click="exportCsv">
-        Export CSV ↓
-      </button>
+  <section class="inside">
+    <a class="link" href="#accueil">← Accueil</a>
+    <h1>{{ example ? 'Exemple de classement' : 'Mon classement' }}</h1>
+    <p v-if="example" class="lede">Trois offres pour le CV fictif d’une développeuse backend à Nantes.</p>
+    <p v-else-if="jobs.length" class="lede">
+      {{ maximumScore < 50 ? 'Aucune des offres analysées n’atteint 50/100 pour votre CV.' : 'Les offres comparées à votre CV et les raisons de chaque note.' }}
+    </p>
+    <details v-if="example">
+      <summary>Consulter le CV fictif</summary>
+      <blockquote>{{ EXAMPLE_CV }}</blockquote>
+    </details>
+    <ResultsFilters
+      v-if="jobs.length"
+      v-model:min-score="minScore"
+      v-model:contract="contract"
+      v-model:remote="remote"
+      v-model:source="source"
+      v-model:recency="recencyWindow"
+      :example="example"
+      :contracts="availableContracts"
+      :sources="availableSources"
+    />
+    <div v-if="jobs.length" class="row result-toolbar">
+      <span class="label" aria-live="polite">{{ visibleJobs.length }} offre{{ visibleJobs.length > 1 ? 's' : '' }}</span>
+      <label class="hint">
+        Trier par
+        <select v-model="sortOrder">
+          <option value="score">Note</option>
+          <option value="date">Date de publication</option>
+        </select>
+      </label>
     </div>
-
-    <div class="results-layout">
-      <ResultsFilters
-        :min-score="minScore"
-        :sources="sources"
-        :contracts="contracts"
-        :remote-policies="remotePolicies"
-        :recency-window="recencyWindow"
-        @update:min-score="minScore = $event"
-        @toggle-source="toggleSource"
-        @toggle-contract="toggleContract"
-        @toggle-remote="toggleRemote"
-        @update:recency-window="setRecencyWindow"
-      />
-
-      <div class="cards">
-        <ResultCard v-for="(job, idx) in filteredJobs" :key="job.id" :job="job" :index="idx" />
-
-        <div v-if="filteredJobs.length === 0" class="empty-state">
-          <p>No roles clear that bar today.</p>
-          <p class="n">Try lowering the minimum score, or widening your filters.</p>
-        </div>
-      </div>
+    <div class="offer-list">
+      <ResultCard v-for="job in visibleJobs" :key="job.id" :job="job" :initially-open="example && job.id === jobs[0]?.id" />
+      <p v-if="!jobs.length" class="selected">
+        Aucune offre à afficher pour cette analyse.
+        <a class="link" href="#accueil">Ajuster ma recherche</a>
+      </p>
+      <p v-else-if="!visibleJobs.length" class="selected">
+        Aucune offre avec ces filtres.
+        <button class="link" type="button" @click="resetFilters">Réinitialiser les filtres</button>
+      </p>
+    </div>
+    <div class="row end">
+      <a class="secondary" href="#accueil">← Retour à l’accueil</a>
+      <button v-if="visibleJobs.length" class="link" type="button" @click="exportCsv">Exporter en CSV ↓</button>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { toRef } from 'vue';
-import ResultsFilters from './ResultsFilters.vue';
-import ResultCard from './ResultCard.vue';
+import { computed, ref, toRef } from 'vue';
+import { EXAMPLE_CV } from '../data/example-ranking.js';
 import { useJobFilters } from '../composables/useJobFilters.js';
 import { jobsToCsv } from '../utils/export-csv.js';
 import { downloadCsv } from '../utils/download-csv.js';
-import type { MatchedJob } from '../types/job.js';
+import type { ContractType, MatchedJob, RemotePolicy } from '../types/job.js';
+import ResultsFilters from './ResultsFilters.vue';
+import ResultCard from './ResultCard.vue';
 
-const props = defineProps<{ jobs: readonly MatchedJob[]; poolTotal: number }>();
+interface Props {
+  jobs: readonly MatchedJob[];
+  example: boolean;
+}
 
-const jobsRef = toRef(props, 'jobs');
-const {
-  minScore,
-  sources,
-  contracts,
-  remotePolicies,
-  recencyWindow,
-  sortOrder,
-  filteredJobs,
-  toggleSource,
-  toggleContract,
-  toggleRemote,
-  setRecencyWindow
-} = useJobFilters(jobsRef);
+const props = defineProps<Props>();
+const { minScore, sortOrder, recencyWindow, filteredJobs } = useJobFilters(toRef(props, 'jobs'));
+const contract = ref<ContractType | ''>('');
+const remote = ref<RemotePolicy | ''>('');
+const source = ref('');
+
+const availableContracts = computed(() => [...new Set(props.jobs.map(job => job.contract))]);
+const availableSources = computed(() => [...new Set(props.jobs.map(job => job.source))]);
+const maximumScore = computed(() => Math.max(...props.jobs.map(job => job.score)));
+const visibleJobs = computed(() => filteredJobs.value.filter(job =>
+  (!contract.value || job.contract === contract.value) &&
+  (!remote.value || job.remote === remote.value) &&
+  (!source.value || job.source === source.value)
+));
+
+function resetFilters() {
+  minScore.value = 0;
+  contract.value = '';
+  remote.value = '';
+  source.value = '';
+  recencyWindow.value = 'all';
+}
 
 function exportCsv() {
-  downloadCsv(jobsToCsv(filteredJobs.value), 'qjfit-matches.csv');
+  downloadCsv(jobsToCsv(visibleJobs.value), props.example ? 'qjfit-exemple.csv' : 'qjfit-classement.csv');
 }
 </script>
-
-<style scoped>
-.results-top {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--ink-line);
-  padding-bottom: var(--space-5);
-  margin-bottom: var(--space-6);
-}
-.results-count {
-  font-family: var(--font-mono);
-  font-size: 0.9rem;
-  color: var(--cream-text);
-  font-variant-numeric: tabular-nums;
-}
-.results-count b {
-  color: var(--stamp-blue-bright);
-}
-.results-top .spacer {
-  flex: 1;
-}
-.sort-select {
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  background: var(--ink-800);
-  color: var(--cream-text);
-  border: 1px solid var(--ink-line);
-  border-radius: 4px;
-  padding: var(--space-2) var(--space-3);
-}
-.export-btn {
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  padding: var(--space-2) var(--space-4);
-}
-
-.results-layout {
-  display: grid;
-  grid-template-columns: 15rem 1fr;
-  gap: var(--space-7);
-  align-items: start;
-}
-@media (max-width: 860px) {
-  .results-layout {
-    grid-template-columns: 1fr;
-  }
-}
-
-.cards {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-
-.empty-state {
-  text-align: center;
-  padding: var(--space-8) 0;
-  color: var(--dim-text);
-}
-.empty-state .n {
-  font-family: var(--font-mono);
-  font-size: 0.85rem;
-}
-</style>

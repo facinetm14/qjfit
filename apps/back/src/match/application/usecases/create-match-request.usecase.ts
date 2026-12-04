@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { matchesSearchCriteria, type MatchCriteria } from "../../domain/match-criteria.js";
 import { inject, injectable } from "inversify";
 import type { RateLimiterPort } from "@rate-limiting/application/ports/rate-limiter.port.js";
 import type {
@@ -24,6 +25,7 @@ export interface CreateMatchRequestInput {
   readonly cvFile: CvFile;
   readonly ip: string;
   readonly now: Date;
+  readonly criteria?: MatchCriteria;
 }
 
 export interface CreateMatchRequestOutput {
@@ -71,13 +73,20 @@ export class CreateMatchRequestUseCase {
     }
 
     const text = await this.cvTextExtractor.extract(input.cvFile);
-    const cvContext = extractCvContext(text);
+    const detected = extractCvContext(text);
+    const criteria = input.criteria ?? {};
+    const cvContext: CvContext = {
+      ...detected,
+      targetRole: criteria.targetRole ?? detected.targetRole,
+      salaryFloor: criteria.minimumSalary ?? detected.salaryFloor,
+    };
     assertCvHasTitleSignal(cvContext);
     const cvMarkdown = buildAnonymizedMarkdownCv(text);
-    const querySignature = buildQuerySignature(cvContext);
+    const scopedLocation = criteria.remotePolicy === "Full" ? null : cvContext.location;
+    const querySignature = buildQuerySignature({ ...cvContext, location: scopedLocation });
     const fetchSourceQuery: FetchSourceQuery = {
       targetRole: cvContext.targetRole,
-      location: cvContext.location,
+      location: scopedLocation,
       contractTypes: cvContext.contractTypes,
     };
 
@@ -92,6 +101,7 @@ export class CreateMatchRequestUseCase {
         querySignature,
         fetchSourceQuery,
         input.now,
+        criteria,
       ).catch((error) => {
         this.logger.error({ ticketId, err: error }, "Match pipeline failed");
       });
@@ -107,6 +117,7 @@ export class CreateMatchRequestUseCase {
     querySignature: string,
     query: FetchSourceQuery,
     now: Date,
+    criteria: MatchCriteria,
   ): Promise<void> {
     try {
       await this.ensureFreshJobPoolForSignature.execute({ querySignature, now, query });
@@ -114,8 +125,11 @@ export class CreateMatchRequestUseCase {
       const results = await this.scoreMatchCandidatesUseCase.execute({
         cvContext,
         cvMarkdown,
-        jobs,
+        jobs: jobs.filter((job) => matchesSearchCriteria(job, criteria, now)),
         now,
+        ...(criteria.targetRole || criteria.minimumSalary !== undefined
+          ? { preferences: { targetRole: criteria.targetRole, minimumSalary: criteria.minimumSalary } }
+          : {}),
       });
       await this.matchTicketStore.markCompleted(ticketId, results);
     } catch (error) {

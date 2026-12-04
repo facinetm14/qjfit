@@ -1,5 +1,5 @@
 import { inject, injectable } from "inversify";
-import type { ScoringProviderPort } from "../ports/scoring-provider.port.js";
+import type { ScoringPreferences, ScoringProviderPort } from "../ports/scoring-provider.port.js";
 import type { EmbeddingProviderPort } from "../ports/embedding-provider.port.js";
 import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
@@ -22,6 +22,7 @@ export interface ScoreMatchCandidatesInput {
   readonly cvMarkdown: string;
   readonly jobs: readonly Job[];
   readonly now: Date;
+  readonly preferences?: ScoringPreferences;
 }
 
 export interface ScoreMatchCandidatesOptions {
@@ -68,7 +69,9 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
     const entries = await mapWithConcurrency(
       batches,
       MAX_CONCURRENT_SCORING_CALLS,
-      (batch) => this.scoringProvider.scoreBatch(input.cvMarkdown, batch),
+      (batch) => input.preferences
+        ? this.scoringProvider.scoreBatch(input.cvMarkdown, batch, input.preferences)
+        : this.scoringProvider.scoreBatch(input.cvMarkdown, batch),
     );
 
     const scoredJobs: ScoredJob[] = [];
@@ -123,6 +126,7 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
       }
     }
 
-    return scoredJobs.sort((a, b) => b.rankingScore - a.rankingScore);
+    return scoredJobs.sort((a, b) => b.score - a.score ||
+      (b.job.publishedAt?.getTime() ?? 0) - (a.job.publishedAt?.getTime() ?? 0));
   }
 }

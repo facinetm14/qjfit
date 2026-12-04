@@ -3,14 +3,8 @@ import type { RawJob } from "@shared/domain/raw-job.entity.js";
 import type { JobsRepositoryPort } from "../ports/jobs-repository.port.js";
 import type { NormalizedJobInput } from "@jobs/domain/normalized-job.entity.js";
 import { buildDedupKey } from "@jobs/domain/normalization.js";
-import type {
-  ContractType,
-  RemotePolicy,
-} from "@jobs/domain/job.entity.js";
+import { annualSalary, workMode } from "@jobs/domain/job-search-metadata.js";
 import { PORT_TYPES } from "@shared/application/tokens.js";
-
-const DEFAULT_CONTRACT_TYPE: ContractType = "Other";
-const DEFAULT_REMOTE_POLICY: RemotePolicy = "Unknown";
 
 export interface NormalizePersistResult {
   readonly created: number;
@@ -55,8 +49,10 @@ export class NormalizeAndPersistJobsUseCase implements NormalizeAndPersistJobsPo
       title,
       company,
       location,
-      contractType: DEFAULT_CONTRACT_TYPE,
-      remotePolicy: DEFAULT_REMOTE_POLICY,
+      contractType: rawJob.contractType ?? "Other",
+      remotePolicy: workMode(rawJob.description),
+      ...(rawJob.publishedAt ? { publishedAt: rawJob.publishedAt } : {}),
+      ...annualSalary(rawJob.salaryLabel),
       description: rawJob.description.trim(),
       url: rawJob.url.trim(),
       source: rawJob.source,

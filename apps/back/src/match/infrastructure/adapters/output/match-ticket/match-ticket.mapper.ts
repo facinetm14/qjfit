@@ -2,7 +2,10 @@ import type { Job } from "@jobs/domain/job.entity.js";
 import type { ScoredJob } from "@scoring/domain/scored-job.entity.js";
 import type { MatchTicket } from "../../../../domain/match-ticket.entity.js";
 
-type SerializedJob = Omit<Job, "fetchedAt"> & { readonly fetchedAt: string };
+type SerializedJob = Omit<Job, "fetchedAt" | "publishedAt"> & {
+  readonly fetchedAt: string;
+  readonly publishedAt?: string | null;
+};
 type SerializedScoredJob = Omit<ScoredJob, "job"> & {
   readonly job: SerializedJob;
 };
@@ -23,16 +26,26 @@ type SerializedMatchTicket =
     };
 
 function serializeScoredJob(scoredJob: ScoredJob): SerializedScoredJob {
+  const { fetchedAt, publishedAt, ...job } = scoredJob.job;
   return {
     ...scoredJob,
-    job: { ...scoredJob.job, fetchedAt: scoredJob.job.fetchedAt.toISOString() },
+    job: {
+      ...job,
+      fetchedAt: fetchedAt.toISOString(),
+      ...(publishedAt !== undefined ? { publishedAt: publishedAt?.toISOString() ?? null } : {}),
+    },
   };
 }
 
 function deserializeScoredJob(scoredJob: SerializedScoredJob): ScoredJob {
+  const { fetchedAt, publishedAt, ...job } = scoredJob.job;
   return {
     ...scoredJob,
-    job: { ...scoredJob.job, fetchedAt: new Date(scoredJob.job.fetchedAt) },
+    job: {
+      ...job,
+      fetchedAt: new Date(fetchedAt),
+      ...(publishedAt !== undefined ? { publishedAt: publishedAt ? new Date(publishedAt) : null } : {}),
+    },
   };
 }
 

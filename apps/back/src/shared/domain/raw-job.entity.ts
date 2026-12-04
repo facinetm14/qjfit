@@ -7,5 +7,7 @@ export interface RawJob {
   readonly description: string;
   readonly url: string;
   readonly publishedAt: Date | null;
+  readonly contractType?: import("./contract-type.js").ContractType;
+  readonly salaryLabel?: string;
   readonly raw: unknown;
 }

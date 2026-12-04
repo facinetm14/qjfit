@@ -212,3 +212,15 @@ describe('fetchCvPreview', () => {
     expect(result).toEqual({ kind: 'error', message: 'Unable to preview your CV text. Please try again.' });
   });
 });
+
+it('sends pre-analysis preferences alongside the CV', async () => {
+  const request = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ticketId: 'ticket', remaining: 1 }), { status: 202 }));
+  vi.stubGlobal('fetch', request);
+  const cv = new File(['CV'], 'cv.pdf', { type: 'application/pdf' });
+  await submitCvMatch(cv, { targetRole: 'Backend', publishedWithinHours: '48', remotePolicy: 'Full', minimumSalary: 45000 });
+  const body = request.mock.calls[0]?.[1].body as FormData;
+  expect(body.get('targetRole')).toBe('Backend');
+  expect(body.get('publishedWithinHours')).toBe('48');
+  expect(body.get('remotePolicy')).toBe('Full');
+  expect(body.get('minimumSalary')).toBe('45000');
+});

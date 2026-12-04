@@ -24,6 +24,11 @@ function withinRecencyWindow(daysAgo: number, window: RecencyWindow): boolean {
   return window === 'all' || daysAgo <= RECENCY_WINDOW_MAX_DAYS_AGO[window];
 }
 
+function publicationTime(job: MatchedJob): number {
+  if (job.publishedAt === undefined) return -job.daysAgo * 86_400_000;
+  return job.publishedAt ? Date.parse(job.publishedAt) : Number.NEGATIVE_INFINITY;
+}
+
 export function filterAndSortJobs(jobs: readonly MatchedJob[], filters: JobFilters): MatchedJob[] {
   const filtered = jobs.filter(
     (job) =>
@@ -34,8 +39,12 @@ export function filterAndSortJobs(jobs: readonly MatchedJob[], filters: JobFilte
       // onsite/hybrid/full-remote) — never hide a job just because its
       // remote policy couldn't be determined.
       (filters.remotePolicies.includes(job.remote) || job.remote === 'Unknown') &&
-      withinRecencyWindow(job.daysAgo, filters.recencyWindow)
+      (filters.recencyWindow === 'all' ||
+        (job.publishedAt !== null && withinRecencyWindow(job.daysAgo, filters.recencyWindow)))
   );
 
-  return filtered.sort((a, b) => (filters.sortOrder === 'date' ? a.daysAgo - b.daysAgo : b.score - a.score));
+  return filtered.sort((a, b) => {
+    const byDate = publicationTime(b) - publicationTime(a);
+    return filters.sortOrder === 'date' ? byDate || b.score - a.score : b.score - a.score || byDate;
+  });
 }

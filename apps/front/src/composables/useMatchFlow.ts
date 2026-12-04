@@ -1,6 +1,6 @@
 import { ref } from 'vue';
-import { POOL_STATS } from '../data/jobs.fixture.js';
-import type { MatchedJob, PoolStats } from '../types/job.js';
+import type { SearchCriteria } from '../types/search-criteria.js';
+import type { MatchedJob } from '../types/job.js';
 import type { ApiMatchTicket } from '../types/match-api.js';
 import { fetchCvPreview, fetchMatchTicket, submitCvMatch } from '../utils/match-api-client.js';
 import { toMatchedJob } from '../utils/map-scored-job.js';
@@ -17,7 +17,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
+export function createMatchFlow() {
   const panel = ref<FlowPanel>('upload');
   // Optimistic default shown before the first real request — the server is
   // the only source of truth for the actual count (IP+day, in Redis) and
@@ -27,6 +27,8 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
   const fileError = ref<string | null>(null);
   const isPreviewOpen = ref(false);
   const previewMarkdown = ref<string | null>(null);
+  const detectedRole = ref<string | null>(null);
+  const quotaKnown = ref(false);
   const isPreviewLoading = ref(false);
   const previewError = ref<string | null>(null);
   const results = ref<readonly MatchedJob[]>([]);
@@ -39,6 +41,7 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
   function clearPreview() {
     isPreviewOpen.value = false;
     previewMarkdown.value = null;
+    detectedRole.value = null;
     isPreviewLoading.value = false;
     previewError.value = null;
     previewLoad = null;
@@ -56,6 +59,7 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     if (selectedFile.value !== file) return;
     if (result.kind === 'ok') {
       previewMarkdown.value = result.markdown;
+      detectedRole.value = result.targetRole ?? null;
     } else {
       previewError.value = result.message;
     }
@@ -71,6 +75,10 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     if (!file || !validateCvFile(file).valid) return;
 
     isPreviewOpen.value = true;
+    await preparePreview(file);
+  }
+
+  async function preparePreview(file: File) {
     previewError.value = null;
 
     // The previewed markdown is cached for the currently selected file so
@@ -119,7 +127,8 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     throw new Error('This is taking longer than expected. Please try again.');
   }
 
-  async function runCheck() {
+  async function runCheck(criteria?: SearchCriteria) {
+    if (panel.value === 'scanning') return;
     const file = selectedFile.value;
     if (!file) return;
 
@@ -133,11 +142,12 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     errorMessage.value = null;
 
     try {
-      const submission = await submitCvMatch(file);
+      const submission = await (criteria ? submitCvMatch(file, criteria) : submitCvMatch(file));
 
       if (submission.kind === 'rate-limited') {
         resetAt.value = new Date(submission.response.resetAt);
         checksLeft.value = 0;
+        quotaKnown.value = true;
         panel.value = 'limited';
         return;
       }
@@ -147,6 +157,7 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
       }
 
       checksLeft.value = submission.response.remaining;
+      quotaKnown.value = true;
 
       const ticket = await pollTicket(submission.response.ticketId);
       if (ticket.status === 'failed') {
@@ -159,6 +170,9 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     } catch (error) {
       errorMessage.value = error instanceof Error ? error.message : 'Something went wrong. Please try again.';
       panel.value = 'error';
+    } finally {
+      selectedFile.value = null;
+      clearPreview();
     }
   }
 
@@ -178,14 +192,16 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     fileError,
     isPreviewOpen,
     previewMarkdown,
+    detectedRole,
+    quotaKnown,
     isPreviewLoading,
     previewError,
     results,
     resetAt,
     errorMessage,
-    poolStats,
     selectFile,
     togglePreview,
+    preparePreview,
     runCheck,
     reset
   };

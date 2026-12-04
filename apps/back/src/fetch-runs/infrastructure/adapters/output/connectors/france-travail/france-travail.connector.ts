@@ -187,6 +187,8 @@ const franceTravailOfferSchema = z.object({
   intitule: z.string().optional(),
   description: z.string().optional(),
   dateCreation: z.string().optional(),
+  typeContrat: z.string().optional(),
+  salaire: z.object({ libelle: z.string().optional() }).nullish().catch(undefined),
   lieuTravail: z
     .object({
       libelle: z.string().optional(),
@@ -323,6 +325,9 @@ export class FranceTravailConnector implements FetchSourcePort {
       return null;
     }
 
+    const contractType = (Object.entries(CONTRACT_TYPE_TO_CODE) as [ContractType, string][])
+      .find(([, code]) => code === offer.typeContrat)?.[0];
+
     return {
       source: this.source,
       sourceJobId: offer.id ?? null,
@@ -332,6 +337,8 @@ export class FranceTravailConnector implements FetchSourcePort {
       description: firstNonBlank([offer.description], ""),
       url,
       publishedAt: parseDate(offer.dateCreation),
+      ...(contractType ? { contractType } : {}),
+      ...(offer.salaire?.libelle ? { salaryLabel: offer.salaire.libelle } : {}),
       raw: offer,
     };
   }

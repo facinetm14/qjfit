@@ -26,6 +26,9 @@ export interface ApiJob {
   readonly sourceJobId: string | null;
   readonly dedupKey: string;
   readonly fetchedAt: string;
+  readonly publishedAt?: string | null;
+  readonly salaryMin?: number | null;
+  readonly salaryMax?: number | null;
 }
 
 export interface ApiScoredJob {
@@ -61,6 +64,7 @@ export interface ApiCreateMatchResponse {
 
 export interface ApiCvPreviewResponse {
   readonly markdown: string;
+  readonly targetRole?: string | null;
 }
 
 export interface ApiRateLimitExceededResponse {

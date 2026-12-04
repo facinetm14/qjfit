@@ -1,5 +1,10 @@
 import type { Job } from "@jobs/domain/job.entity.js";
 
+export interface ScoringPreferences {
+  readonly targetRole?: string | undefined;
+  readonly minimumSalary?: number | undefined;
+}
+
 export interface ScoringProviderPort {
   /**
    * One call scores a whole batch: the CV is sent once alongside every job
@@ -9,5 +14,5 @@ export interface ScoringProviderPort {
    * `validate-score-result.ts`); a malformed item must not silently pass as
    * a well-typed `ScoreResult` before that check runs.
    */
-  scoreBatch(cvMarkdown: string, jobs: readonly Job[]): Promise<readonly unknown[]>;
+  scoreBatch(cvMarkdown: string, jobs: readonly Job[], preferences?: ScoringPreferences): Promise<readonly unknown[]>;
 }

@@ -17,4 +17,7 @@ export interface Job {
   readonly sourceJobId: string | null;
   readonly dedupKey: string;
   readonly fetchedAt: Date;
+  readonly publishedAt?: Date | null;
+  readonly salaryMin?: number | null;
+  readonly salaryMax?: number | null;
 }
