@@ -39,6 +39,16 @@ Content-Type: application/pdf
 < ./fixtures/cv.pdf
 ------boundary--
 
+### Match - Analyze the visible text from the CV preview
+# Send the remaining markdown as UTF-8 text (5MB max). It is the source for
+# collecting offers, shortlisting and scoring. The response and quotas are
+# the same as for a PDF/DOCX upload.
+POST {{baseUrl}}/api/match
+Content-Type: text/plain; charset=utf-8
+
+Backend Developer
+Mobilité : Lyon
+
 ### Match - Poll a match ticket
 # Does not count against the rate limit. 404 once the ticket's short TTL
 # (minutes) has expired or it never existed.
