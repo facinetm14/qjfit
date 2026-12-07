@@ -2,7 +2,17 @@
   <label for="cv-visible-text">
     Select a passage to hide it from the text sent for analysis.
   </label>
-  <textarea id="cv-visible-text" :value="markdown" readonly rows="9" @select="readSelection" />
+  <textarea
+    id="cv-visible-text"
+    ref="previewText"
+    :value="markdown"
+    readonly
+    rows="9"
+    @select="readSelection"
+    @selectionchange="readSelection"
+    @click="readSelection"
+    @keyup="readSelection"
+  />
 
   <button type="button" class="btn btn-ghost" :disabled="!selection" @click="hideSelection">
     Hide selection
@@ -46,12 +56,14 @@ import type { HiddenPassage, TextRange } from '../utils/cv-preview.js';
 
 const props = defineProps<{ markdown: string; hiddenPassages: readonly HiddenPassage[] }>();
 const emit = defineEmits<{ hide: [TextRange]; restore: [number] }>();
+const previewText = ref<HTMLTextAreaElement | null>(null);
 const selection = ref<TextRange | null>(null);
 const query = ref('');
 const related = computed(() => findRelatedOccurrences(props.markdown, query.value, selection.value));
 
-function readSelection(event: Event) {
-  const { selectionStart: start, selectionEnd: end } = event.currentTarget as HTMLTextAreaElement;
+function readSelection() {
+  if (!previewText.value) return;
+  const { selectionStart: start, selectionEnd: end } = previewText.value;
   selection.value = start === end ? null : { start, end };
   if (selection.value) query.value = props.markdown.slice(start, end);
 }
@@ -62,6 +74,7 @@ function hide(range: TextRange) {
 }
 
 function hideSelection() {
+  readSelection();
   if (selection.value) hide(selection.value);
 }
 
