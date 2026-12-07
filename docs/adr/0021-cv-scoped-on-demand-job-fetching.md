@@ -129,9 +129,11 @@ bounded without a timer.
 ### 7. CV title extraction drops the fixed 12-role keyword list
 
 The existing `ROLE_KEYWORDS`/`ROLE_PATTERNS` enum-style extraction (`domain/cv/extract-cv-context.ts`)
-is replaced with a signal chain: a broadened free-text title match first (output is the literal
-matched phrase, not a mapped English label); if nothing matches but tech-stack keywords were found,
-a synthetic search term is built from them (flagged lower-confidence); if neither signal is present,
+is replaced with a signal chain. A broadened free-text title match preserves the wording and case,
+keeps single hyphens between words, and reduces other separator runs to a single space. The fixed
+number and length of matched words bound the normalized title before use in fetches, signatures,
+and relevance checks. If nothing matches but tech-stack keywords were found, a synthetic search term
+is built from them (flagged lower-confidence). If neither signal is present,
 the match request is rejected with a 4xx error asking the visitor to state a clearer target role or
 relevant keywords — the same error tier as today's file-type/size validation. Title is required to
 fetch, so silently falling back to an unscoped query was rejected as reintroducing this ADR's own

@@ -36,17 +36,9 @@ const TECH_STACK_KEYWORDS = [
   "PHP",
 ] as const;
 
-// Broadened free-text role-noun matching (issue #24), replacing the former
-// fixed 12-label English enum above: this returns the literal matched phrase
-// from the CV text, not a normalized label, so the output tracks whatever
-// real-world spelling/wording the CV used (EN or FR) rather than collapsing
-// distinct titles ("Senior Backend Engineer", "Lead Backend Engineer") into
-// one canonical string. A qualifier (seniority/specialty word) may appear
-// before and/or after the role noun; up to two leading qualifiers are
-// tolerated ("Senior Full Stack Developer") since a single one is common but
-// not universal. Matching genuine title synonyms beyond this heuristic is
-// the real LLM scoring step's job (PRD §3.4 step 3), not this deterministic
-// pre-filter.
+// The role phrase matcher (issue #24) preserves wording in EN and FR.
+// Up to two qualifiers can lead the role noun ("Senior Full Stack Developer"),
+// and one can follow it. The LLM resolves synonyms during scoring (PRD §3.4).
 const QUALIFIER_FRAGMENTS = [
   "senior",
   "junior",
@@ -209,7 +201,11 @@ function findFirstKeyword(
 }
 
 function findExplicitTitlePhrase(text: string): string | null {
-  return TITLE_PHRASE_PATTERN.exec(text)?.[0] ?? null;
+  const phrase = TITLE_PHRASE_PATTERN.exec(text)?.[0];
+
+  // The grammar bounds the number and length of words. Collapse separator
+  // runs so input formatting cannot grow downstream queries or comparisons.
+  return phrase?.replace(/[\s-]+/g, (separator) => (separator === "-" ? "-" : " ")) ?? null;
 }
 
 // Low-confidence fallback (issue #24): when the CV states no recognizable
