@@ -45,6 +45,7 @@ describe('createMatchFlow', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('starts on the upload panel with no file selected', () => {
@@ -125,6 +126,48 @@ describe('createMatchFlow', () => {
     expect(flow.isPreviewOpen.value).toBe(true);
     expect(flow.previewMarkdown.value).toBe('## SKILLS');
     expect(previewSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('posts the exact visible text when the preview has been closed', async () => {
+    const markdown = '  Ingénieure\r\nAdresse : Paris\r\n\nMobilité : Lyon  \r';
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ markdown }))
+      .mockResolvedValueOnce(Response.json({ error: 'Stop after submission' }, { status: 400 }));
+    vi.stubGlobal('fetch', fetch);
+    const flow = createMatchFlow();
+    flow.selectFile(pdfFile());
+    await flow.togglePreview();
+    const address = flow.previewMarkdown.value!.indexOf('Adresse : Paris');
+    flow.hidePreviewPassage({ start: address, end: address + 'Adresse : Paris'.length });
+    await flow.togglePreview();
+    await flow.runCheck();
+
+    expect(fetch).toHaveBeenLastCalledWith('/api/match', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      body: '  Ingénieure\n\n\nMobilité : Lyon  \n'
+    });
+  });
+
+  it('hides only the selected occurrence and restores just that passage after reopening', async () => {
+    vi.spyOn(matchApiClient, 'fetchCvPreview').mockResolvedValueOnce({
+      kind: 'ok',
+      markdown: 'Adresse : Rue des Lilas\nStage : Rue des Lilas'
+    });
+    const flow = createMatchFlow();
+    flow.selectFile(pdfFile());
+    await flow.togglePreview();
+
+    flow.hidePreviewPassage({ start: 10, end: 23 });
+    expect(flow.previewMarkdown.value).toBe('Adresse : \nStage : Rue des Lilas');
+    const secondStart = flow.previewMarkdown.value!.lastIndexOf('Rue des Lilas');
+    flow.hidePreviewPassage({ start: secondStart, end: secondStart + 13 });
+    await flow.togglePreview();
+    await flow.togglePreview();
+    expect(flow.previewMarkdown.value).toBe('Adresse : \nStage : ');
+
+    flow.restorePreviewPassage(flow.hiddenPassages.value[0]!.id);
+    expect(flow.previewMarkdown.value).toBe('Adresse : Rue des Lilas\nStage : ');
   });
 
   it('clears a stale preview when a different file is selected', async () => {

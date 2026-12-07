@@ -55,7 +55,10 @@ decisions PRD v3.0 requires but hadn't yet been committed to an ADR.
 
 Canonical routes, replacing ADR 0004's contract:
 
-- `POST /api/match` — CV upload (PDF/DOCX, 5MB max). Returns `202 Accepted` with an opaque,
+- `POST /api/match` — CV upload (PDF/DOCX, 5MB max) or the visible preview markdown
+  (UTF-8 plain text, 5MB max). The text submitted from the preview drives job collection,
+  shortlisting, and scoring. The backend strips detected contact details from the markdown
+  before sending it to the scoring provider. Returns `202 Accepted` with an opaque,
   short-lived match ticket. Parses the CV in memory and runs the relevance pre-filter,
   recency tiebreak, and bounded-concurrency LLM scoring (§3.4) as background work.
 - `GET /api/match/:id` — poll for ticket status/results. Does not count against the rate

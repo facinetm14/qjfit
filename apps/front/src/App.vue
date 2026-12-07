@@ -12,11 +12,14 @@
         :pool-stats="flow.poolStats"
         :is-preview-open="flow.isPreviewOpen.value"
         :preview-markdown="flow.previewMarkdown.value"
+        :hidden-passages="flow.hiddenPassages.value"
         :is-preview-loading="flow.isPreviewLoading.value"
         :preview-error="flow.previewError.value"
         @cv-uploaded="flow.selectFile"
         @cv-submitted="flow.runCheck"
         @cv-preview-toggled="flow.togglePreview"
+        @cv-preview-hidden="flow.hidePreviewPassage"
+        @cv-preview-restored="flow.restorePreviewPassage"
       />
       <ScanningPanel v-else-if="flow.panel.value === 'scanning'" />
       <ResultsPanel

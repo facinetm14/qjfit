@@ -205,6 +205,7 @@ function buildDeps(overrides: {
   matchTicketStore?: MatchTicketStorePort;
   scoreMatchCandidates?: ScoreMatchCandidatesPort;
   cvTextExtractor?: CvTextExtractorPort;
+  ensureFreshJobPool?: EnsureFreshJobPoolForSignaturePort;
 } = {}): AppDependencies {
   const rateLimiter = overrides.rateLimiter ?? new FakeRateLimiter();
   const cvUploadRateLimiter =
@@ -219,7 +220,7 @@ function buildDeps(overrides: {
       cvTextExtractor,
       matchTicketStore,
       jobsRepository,
-      new FakeEnsureFreshJobPoolForSignature(),
+      overrides.ensureFreshJobPool ?? new FakeEnsureFreshJobPoolForSignature(),
       overrides.scoreMatchCandidates ?? new FakeScoreMatchCandidates(),
       new FakeLogger(),
     ),
@@ -399,6 +400,50 @@ describe("createApp", () => {
       // provider receives, whether or not the preview was ever opened.
       expect(scoreMatchCandidates.calls[0]?.cvMarkdown).toBe(
         previewResponse.body.markdown,
+      );
+    });
+
+    maybeIt.each([
+      { preference: "", location: null, signature: "title:backend-developer", eligible: ["paris", "lyon"] },
+      { preference: "Mobilité : Lyon", location: "Lyon", signature: "title:backend-developer|mobility:lyon", eligible: ["lyon"] },
+    ])("uses the visible CV for matching with mobility $location", async ({ preference, location, signature, eligible }) => {
+      const jobs = ["Paris", "Lyon"].map((city) =>
+        buildJob({ id: city.toLowerCase(), title: "Backend Developer", location: city, description: "Build and maintain APIs." }),
+      );
+      const cvTextExtractor = new FakeCvTextExtractor(`Backend Developer\n12 rue Exemple, Paris\n${preference}`);
+      const ensureFreshJobPool = new FakeEnsureFreshJobPoolForSignature();
+      const scoreBatch = jest.fn(async (_markdown: string, _jobs: readonly Job[]) => []);
+      const scoreMatchCandidates = new ScoreMatchCandidatesUseCase(
+        { scoreBatch },
+        new StubEmbeddingProviderAdapter(),
+        new FakeLogger(),
+        { candidateLimit: 10, decayDays: 14, roleSimilarityThreshold: 0.25, batchSize: 4 },
+      );
+      const app = createApp(pino({ enabled: false }), buildDeps({
+        jobs, cvTextExtractor, ensureFreshJobPool, scoreMatchCandidates,
+      }));
+
+      const preview = await request(app)
+        .post("/api/match/preview")
+        .attach("cv", Buffer.from("%PDF-1.4 fake cv"), {
+          filename: "cv.pdf",
+          contentType: "application/pdf",
+        });
+      expect(preview.body.markdown).toContain("12 rue Exemple, Paris");
+
+      const visible = `Backend Developer\n\n${preference}\n`;
+      const response = await request(app).post("/api/match").type("text/plain").send(visible);
+
+      expect(response.status).toBe(202);
+      await flushMicrotasks();
+      expect(cvTextExtractor.calls).toHaveLength(1);
+      expect(ensureFreshJobPool.calls).toEqual([
+        expect.objectContaining({ querySignature: signature, query: expect.objectContaining({ location }) }),
+      ]);
+      expect(scoreBatch).toHaveBeenCalledTimes(1);
+      expect(scoreBatch).toHaveBeenCalledWith(
+        visible,
+        eligible.map((id) => expect.objectContaining({ id })),
       );
     });
 

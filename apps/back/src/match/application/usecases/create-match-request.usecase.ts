@@ -12,9 +12,15 @@ import type { MatchTicketStorePort } from "../ports/match-ticket-store.port.js";
 import type { JobsRepositoryPort } from "@jobs/application/ports/jobs-repository.port.js";
 import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import { validateCvUpload } from "@cv/domain/validate-cv-upload.js";
+import { CV_MAX_FILE_SIZE_BYTES } from "@cv/domain/cv-upload.entity.js";
+import { CvFileTooLargeError } from "@cv/domain/errors/cv-file-too-large.error.js";
+import { EmptyCvTextError } from "@cv/domain/errors/empty-cv-text.error.js";
 import { extractCvContext } from "@cv/domain/extract-cv-context.js";
 import { assertCvHasTitleSignal } from "@cv/domain/assert-cv-title-signal.js";
-import { buildAnonymizedMarkdownCv } from "@cv/domain/convert-cv-to-markdown.js";
+import {
+  buildAnonymizedMarkdownCv,
+  stripCvContactDetails,
+} from "@cv/domain/convert-cv-to-markdown.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
 import { MatchRateLimitExceededError } from "@rate-limiting/domain/errors/match-rate-limit-exceeded.error.js";
 import type { ScoreMatchCandidatesPort } from "@scoring/application/usecases/score-match-candidates.usecase.js";
@@ -23,11 +29,13 @@ import type { EnsureFreshJobPoolForSignaturePort } from "@fetch-runs/application
 import type { MatchScoringResult } from "@scoring/domain/scored-job.entity.js";
 import { PORT_TYPES } from "@shared/application/tokens.js";
 
-export interface CreateMatchRequestInput {
-  readonly cvFile: CvFile;
+export type CreateMatchRequestInput = {
   readonly ip: string;
   readonly now: Date;
-}
+} & (
+  | { readonly cvFile: CvFile; readonly cvMarkdown?: never }
+  | { readonly cvMarkdown: string; readonly cvFile?: never }
+);
 
 export interface CreateMatchRequestOutput {
   readonly ticketId: string;
@@ -63,10 +71,20 @@ export class CreateMatchRequestUseCase {
   async execute(
     input: CreateMatchRequestInput,
   ): Promise<CreateMatchRequestOutput> {
-    validateCvUpload({
-      mimeType: input.cvFile.mimeType,
-      sizeBytes: input.cvFile.buffer.length,
-    });
+    if (input.cvFile) {
+      validateCvUpload({
+        mimeType: input.cvFile.mimeType,
+        sizeBytes: input.cvFile.buffer.length,
+      });
+    } else {
+      const sizeBytes = Buffer.byteLength(input.cvMarkdown);
+      if (sizeBytes > CV_MAX_FILE_SIZE_BYTES) {
+        throw new CvFileTooLargeError(sizeBytes, CV_MAX_FILE_SIZE_BYTES);
+      }
+      if (!input.cvMarkdown.trim()) {
+        throw new EmptyCvTextError();
+      }
+    }
 
     const decision = await this.rateLimiter.reserve(input.ip, input.now);
     if (!decision.allowed) {
@@ -89,10 +107,12 @@ export class CreateMatchRequestUseCase {
     input: CreateMatchRequestInput,
     refund: RefundMatchAttempt,
   ): Promise<void> {
-    const text = await this.cvTextExtractor.extract(input.cvFile);
+    const text = input.cvFile ? await this.cvTextExtractor.extract(input.cvFile) : input.cvMarkdown;
     const cvContext = extractCvContext(text);
     assertCvHasTitleSignal(cvContext);
-    const cvMarkdown = buildAnonymizedMarkdownCv(text);
+    const cvMarkdown = input.cvFile
+      ? buildAnonymizedMarkdownCv(text)
+      : stripCvContactDetails(text);
     await this.matchTicketStore.createPending(ticketId, input.now);
 
     queueMicrotask(() => {

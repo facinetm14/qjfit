@@ -81,6 +81,14 @@ describe("extractCvContext", () => {
     expect(context.location).toBe("Paris");
   });
 
+  it.each([
+    "Excluding:  gambling, defense. Available immediately.",
+    "Except \t gambling, defense\nAvailable immediately.",
+    "Not interested in \r\n : \t gambling, defense.",
+  ])("extracts exclusions with optional colon and flexible spacing from %j", (text) => {
+    expect(extractCvContext(text).excludedKeywords).toEqual(["gambling", "defense"]);
+  });
+
   describe("explicit title-phrase matching (issue #24)", () => {
     it.each([
       "Fullstack Developer",
@@ -95,9 +103,17 @@ describe("extractCvContext", () => {
       "Développeuse Frontend",
       "Chef de Produit",
       "Ingénieur DevOps",
-    ])("returns the literal matched phrase %s verbatim, not a normalized label", (rawTitle) => {
+    ])("preserves the wording and spelling of %s", (rawTitle) => {
       const context = extractCvContext(rawTitle);
       expect(context.targetRole).toBe(rawTitle);
+    });
+
+    it.each([
+      ["Senior  Full-Stack\r\nDeveloper - \t Backend", "Senior Full-Stack Developer Backend"],
+      ["Site   Reliability\tEngineer---Cloud", "Site Reliability Engineer Cloud"],
+      ["Chef\n de  Produits", "Chef de Produits"],
+    ])("normalizes formatting in %j while preserving the title wording", (rawTitle, title) => {
+      expect(extractCvContext(rawTitle).targetRole).toBe(title);
     });
 
     it("returns only the matched phrase, not surrounding CV text", () => {
