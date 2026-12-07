@@ -33,10 +33,17 @@ export async function fetchCvPreview(file: File): Promise<FetchCvPreviewResult> 
   }
 }
 
-export async function submitCvMatch(file: File): Promise<SubmitCvMatchResult> {
-  const formData = new FormData();
-  formData.append('cv', file);
-  const response = await fetch('/api/match', { method: 'POST', body: formData });
+export async function submitCvMatch(cv: File | string): Promise<SubmitCvMatchResult> {
+  const request: RequestInit = { method: 'POST' };
+  if (typeof cv === 'string') {
+    request.headers = { 'Content-Type': 'text/plain; charset=utf-8' };
+    request.body = cv;
+  } else {
+    const formData = new FormData();
+    formData.append('cv', cv);
+    request.body = formData;
+  }
+  const response = await fetch('/api/match', request);
 
   if (response.status === 429) {
     return { kind: 'rate-limited', response: (await response.json()) as ApiRateLimitExceededResponse };

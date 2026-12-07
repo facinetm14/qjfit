@@ -112,3 +112,24 @@ describe('match outcomes shown to the visitor', () => {
     expect(html).toContain('1 CHECK LEFT TODAY');
   });
 });
+
+it('shows the editable preview controls and keeps hidden text outside the analysis text', async () => {
+  const flow = useMatchFlow();
+  vi.spyOn(matchApi, 'fetchCvPreview').mockResolvedValueOnce({
+    kind: 'ok', markdown: 'Ingénieure\nAdresse : Lyon'
+  });
+  try {
+    flow.selectFile(new File(['%PDF-1.4 fake CV'], 'cv.pdf', { type: 'application/pdf' }));
+    await flow.togglePreview();
+    flow.hidePreviewPassage({ start: 10, end: 25 });
+
+    const html = await renderToString(createSSRApp(App));
+    expect(html).toMatch(/<textarea[^>]*>Ingénieure<\/textarea>/);
+    expect(html).toContain('Hide selection');
+    expect(html).toContain('Hidden passages (1)');
+    expect(html).toContain('Restore');
+  } finally {
+    flow.reset();
+    vi.restoreAllMocks();
+  }
+});

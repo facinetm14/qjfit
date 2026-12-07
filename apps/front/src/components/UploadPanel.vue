@@ -97,7 +97,12 @@
             Emails, phone numbers and links are removed. Your name and address
             may still be visible.
           </p>
-          <pre>{{ previewMarkdown }}</pre>
+          <CvTextPreview
+            :markdown="previewMarkdown"
+            :hidden-passages="hiddenPassages"
+            @hide="$emit('cv-preview-hidden', $event)"
+            @restore="$emit('cv-preview-restored', $event)"
+          />
         </section>
 
         <button
@@ -157,6 +162,8 @@
 import { computed, ref } from "vue";
 import type { PoolStats } from "../types/job.js";
 import { sourceLabel } from "../types/job.js";
+import CvTextPreview from "./CvTextPreview.vue";
+import type { HiddenPassage, TextRange } from "../utils/cv-preview.js";
 import { ClientEvents } from "../types/client-events.js";
 
 const props = defineProps<{
@@ -165,6 +172,7 @@ const props = defineProps<{
   poolStats: PoolStats;
   isPreviewOpen: boolean;
   previewMarkdown: string | null;
+  hiddenPassages: readonly HiddenPassage[];
   isPreviewLoading: boolean;
   previewError: string | null;
 }>();
@@ -172,6 +180,8 @@ const emit = defineEmits<{
   (e: typeof ClientEvents.CV_UPLOADED, file: File | null): void;
   (e: typeof ClientEvents.CV_SUBMITTED): void;
   (e: typeof ClientEvents.CV_PREVIEW_TOGGLED): void;
+  (e: 'cv-preview-hidden', range: TextRange): void;
+  (e: 'cv-preview-restored', id: number): void;
 }>();
 
 const fileInputRef = ref<HTMLInputElement | null>(null);
@@ -207,7 +217,7 @@ function clearFile() {
 <style scoped>
 .upload-grid {
   display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
   gap: var(--space-7);
   align-items: start;
 }
@@ -320,17 +330,6 @@ function clearFile() {
   color: var(--dim-text);
   font-size: 0.8rem;
   margin: 0 0 var(--space-3);
-}
-.cv-preview pre {
-  color: var(--cream-text);
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  line-height: 1.55;
-  margin: 0;
-  max-height: 320px;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 
 .notice {

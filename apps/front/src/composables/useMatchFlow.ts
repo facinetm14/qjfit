@@ -1,9 +1,11 @@
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { POOL_STATS } from '../data/jobs.fixture.js';
 import type { MatchedJob, PoolStats } from '../types/job.js';
 import type { ApiMatchTicket, ApiScoringReport } from '../types/match-api.js';
 import { fetchCvPreview, fetchMatchTicket, submitCvMatch } from '../utils/match-api-client.js';
 import { toMatchedJob } from '../utils/map-scored-job.js';
+import { asSourceRanges, visibleSections } from '../utils/cv-preview.js';
+import type { HiddenPassage, TextRange } from '../utils/cv-preview.js';
 import { validateCvFile } from '../utils/validate-cv-file.js';
 
 export type FlowPanel = 'upload' | 'scanning' | 'results' | 'limited' | 'error';
@@ -26,7 +28,12 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
   const selectedFile = ref<File | null>(null);
   const fileError = ref<string | null>(null);
   const isPreviewOpen = ref(false);
-  const previewMarkdown = ref<string | null>(null);
+  const originalMarkdown = ref<string | null>(null);
+  const hiddenPassages = ref<readonly HiddenPassage[]>([]);
+  const previewSections = computed(() => visibleSections(originalMarkdown.value ?? '', hiddenPassages.value));
+  const previewMarkdown = computed(() =>
+    originalMarkdown.value === null ? null : previewSections.value.map(({ text }) => text).join('')
+  );
   const isPreviewLoading = ref(false);
   const previewError = ref<string | null>(null);
   const results = ref<readonly MatchedJob[]>([]);
@@ -40,7 +47,8 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
 
   function clearPreview() {
     isPreviewOpen.value = false;
-    previewMarkdown.value = null;
+    originalMarkdown.value = null;
+    hiddenPassages.value = [];
     isPreviewLoading.value = false;
     previewError.value = null;
     previewLoad = null;
@@ -57,7 +65,8 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     // Ignore a response that arrived after the visitor picked another file.
     if (selectedFile.value !== file) return;
     if (result.kind === 'ok') {
-      previewMarkdown.value = result.markdown;
+      // Textarea selection offsets use LF even when the source uses CRLF or CR.
+      originalMarkdown.value = result.markdown.replace(/\r\n?/g, '\n');
     } else {
       previewError.value = result.message;
     }
@@ -77,7 +86,7 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
 
     // The previewed markdown is cached for the currently selected file so
     // closing/reopening is instant and never re-parses the CV.
-    if (previewMarkdown.value !== null) return;
+    if (originalMarkdown.value !== null) return;
 
     // A close/reopen while the first parse is still in flight must join the
     // existing request instead of starting a duplicate PDF/DOCX parse.
@@ -99,6 +108,20 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
         isPreviewLoading.value = false;
       }
     }
+  }
+
+  function hidePreviewPassage(selection: TextRange) {
+    const markdown = previewMarkdown.value;
+    if (markdown === null || selection.start < 0 || selection.end > markdown.length) return;
+    const ranges = asSourceRanges(previewSections.value, selection);
+    const first = ranges[0];
+    if (!first) return;
+    const text = markdown.slice(selection.start, selection.end);
+    hiddenPassages.value = [...hiddenPassages.value, { id: first.start, text, ranges }];
+  }
+
+  function restorePreviewPassage(id: number) {
+    hiddenPassages.value = hiddenPassages.value.filter((passage) => passage.id !== id);
   }
 
   async function pollTicket(ticketId: string): Promise<Exclude<ApiMatchTicket, { status: 'pending' }>> {
@@ -136,7 +159,7 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     attemptReturned.value = false;
 
     try {
-      const submission = await submitCvMatch(file);
+      const submission = await submitCvMatch(previewMarkdown.value ?? file);
 
       if (submission.kind === 'rate-limited') {
         if (submission.response.code === 'MATCH_UPLOAD_RATE_LIMIT') {
@@ -191,6 +214,7 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     fileError,
     isPreviewOpen,
     previewMarkdown,
+    hiddenPassages,
     isPreviewLoading,
     previewError,
     results,
@@ -201,6 +225,8 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     poolStats,
     selectFile,
     togglePreview,
+    hidePreviewPassage,
+    restorePreviewPassage,
     runCheck,
     reset
   };
