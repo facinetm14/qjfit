@@ -41,8 +41,9 @@ Content-Type: application/pdf
 
 ### Match - Analyze the visible text from the CV preview
 # Send the remaining markdown as UTF-8 text (5MB max). It is the source for
-# collecting offers, shortlisting and scoring. The response and quotas are
-# the same as for a PDF/DOCX upload.
+# collecting offers, shortlisting and scoring. The backend strips detected emails,
+# French phone numbers and URLs before sending the markdown to the scoring provider.
+# The response and quotas are the same as for a PDF/DOCX upload.
 POST {{baseUrl}}/api/match
 Content-Type: text/plain; charset=utf-8
 

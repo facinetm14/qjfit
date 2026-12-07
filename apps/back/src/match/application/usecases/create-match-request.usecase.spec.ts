@@ -307,6 +307,37 @@ describe("CreateMatchRequestUseCase", () => {
     ]);
   });
 
+  const reviewedCv = "Backend Developer\r\n\r\n  Skills: ASP.NET  and Node.js\r\n";
+
+  it.each([
+    {
+      details: "contact details",
+      contacts: "visitor@example.com  +33 (0)6 12 34 56 78  https://example.com/cv  portfolio.dev",
+      expected: "      ",
+    },
+    { details: "no contact details", contacts: "", expected: "" },
+  ])("preserves reviewed CV formatting while handling $details for scoring", async ({ contacts, expected }) => {
+    const scoreMatchCandidates = new FakeScoreMatchCandidates();
+    const useCase = new CreateMatchRequestUseCase(
+      new FakeRateLimiter(allowedDecision()),
+      new FakeCvTextExtractor(),
+      new FakeMatchTicketStore(),
+      new FakeJobsRepository([buildJob()]),
+      new FakeEnsureFreshJobPoolForSignature(),
+      scoreMatchCandidates,
+      new FakeLogger(),
+    );
+
+    await useCase.execute({
+      cvMarkdown: reviewedCv + contacts,
+      ip: "203.0.113.5",
+      now: new Date("2026-07-24T10:00:00.000Z"),
+    });
+
+    await flushMicrotasks();
+    expect(scoreMatchCandidates.calls[0]?.cvMarkdown).toBe(reviewedCv + expected);
+  });
+
   it("marks the ticket failed when ensuring the job pool is fresh throws", async () => {
     const matchTicketStore = new FakeMatchTicketStore();
     const logger = new FakeLogger();

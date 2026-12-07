@@ -15,7 +15,10 @@ import { validateCvUpload } from "@cv/domain/validate-cv-upload.js";
 import { EmptyCvTextError } from "@cv/domain/errors/empty-cv-text.error.js";
 import { extractCvContext } from "@cv/domain/extract-cv-context.js";
 import { assertCvHasTitleSignal } from "@cv/domain/assert-cv-title-signal.js";
-import { buildAnonymizedMarkdownCv } from "@cv/domain/convert-cv-to-markdown.js";
+import {
+  buildAnonymizedMarkdownCv,
+  stripCvContactDetails,
+} from "@cv/domain/convert-cv-to-markdown.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
 import { MatchRateLimitExceededError } from "@rate-limiting/domain/errors/match-rate-limit-exceeded.error.js";
 import type { ScoreMatchCandidatesPort } from "@scoring/application/usecases/score-match-candidates.usecase.js";
@@ -99,7 +102,9 @@ export class CreateMatchRequestUseCase {
     const text = input.cvFile ? await this.cvTextExtractor.extract(input.cvFile) : input.cvMarkdown;
     const cvContext = extractCvContext(text);
     assertCvHasTitleSignal(cvContext);
-    const cvMarkdown = input.cvMarkdown ?? buildAnonymizedMarkdownCv(text);
+    const cvMarkdown = input.cvFile
+      ? buildAnonymizedMarkdownCv(text)
+      : stripCvContactDetails(text);
     await this.matchTicketStore.createPending(ticketId, input.now);
 
     queueMicrotask(() => {

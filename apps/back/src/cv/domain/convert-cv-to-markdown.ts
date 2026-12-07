@@ -100,8 +100,9 @@ const FRENCH_PHONE_PATTERN =
 // than leave that behind.
 const SEPARATOR_ONLY_PATTERN = /^[\s|,\-:•●▪◦]*$/;
 
-function stripPii(line: string): string {
-  return line
+/** Removes contact details while preserving the surrounding markdown. */
+export function stripCvContactDetails(markdown: string): string {
+  return markdown
     .replace(EMAIL_PATTERN, "")
     .replace(URL_PATTERN, "")
     .replace(BARE_DOMAIN_PATTERN, (domain) => (DOTNET_SKILL.test(domain) ? domain : ""))
@@ -123,7 +124,7 @@ export function anonymizeMarkdownCv(markdown: string): string {
       continue;
     }
 
-    const cleaned = stripPii(line)
+    const cleaned = stripCvContactDetails(line)
       .replace(/[ \t]+/g, " ")
       .trim()
       .replace(/^\|\s*/, "")
