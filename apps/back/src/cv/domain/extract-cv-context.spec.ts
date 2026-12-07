@@ -81,6 +81,14 @@ describe("extractCvContext", () => {
     expect(context.location).toBe("Paris");
   });
 
+  it.each([
+    "Excluding:  gambling, defense. Available immediately.",
+    "Except \t gambling, defense\nAvailable immediately.",
+    "Not interested in \r\n : \t gambling, defense.",
+  ])("extracts exclusions with optional colon and flexible spacing from %j", (text) => {
+    expect(extractCvContext(text).excludedKeywords).toEqual(["gambling", "defense"]);
+  });
+
   describe("explicit title-phrase matching (issue #24)", () => {
     it.each([
       "Fullstack Developer",

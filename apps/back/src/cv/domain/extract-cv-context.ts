@@ -174,8 +174,9 @@ const SENIORITY_EN_SINGLE_PATTERN =
 
 const SALARY_FLOOR_PATTERN = /(\d{2,3})\s*[kK]\s*€/;
 
+// Whitespace on the two sides of an optional colon must have distinct matches.
 const EXCLUDED_KEYWORDS_PATTERN =
-  /(?:excluding|except|not interested in)\s*:?\s*([^.\n]+)/i;
+  /(?:excluding|except|not interested in)\s*(?::\s*)?([^.\n]+)/i;
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

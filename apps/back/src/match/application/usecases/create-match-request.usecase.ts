@@ -12,6 +12,8 @@ import type { MatchTicketStorePort } from "../ports/match-ticket-store.port.js";
 import type { JobsRepositoryPort } from "@jobs/application/ports/jobs-repository.port.js";
 import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import { validateCvUpload } from "@cv/domain/validate-cv-upload.js";
+import { CV_MAX_FILE_SIZE_BYTES } from "@cv/domain/cv-upload.entity.js";
+import { CvFileTooLargeError } from "@cv/domain/errors/cv-file-too-large.error.js";
 import { EmptyCvTextError } from "@cv/domain/errors/empty-cv-text.error.js";
 import { extractCvContext } from "@cv/domain/extract-cv-context.js";
 import { assertCvHasTitleSignal } from "@cv/domain/assert-cv-title-signal.js";
@@ -74,8 +76,14 @@ export class CreateMatchRequestUseCase {
         mimeType: input.cvFile.mimeType,
         sizeBytes: input.cvFile.buffer.length,
       });
-    } else if (!input.cvMarkdown.trim()) {
-      throw new EmptyCvTextError();
+    } else {
+      const sizeBytes = Buffer.byteLength(input.cvMarkdown);
+      if (sizeBytes > CV_MAX_FILE_SIZE_BYTES) {
+        throw new CvFileTooLargeError(sizeBytes, CV_MAX_FILE_SIZE_BYTES);
+      }
+      if (!input.cvMarkdown.trim()) {
+        throw new EmptyCvTextError();
+      }
     }
 
     const decision = await this.rateLimiter.reserve(input.ip, input.now);

@@ -338,6 +338,34 @@ describe("CreateMatchRequestUseCase", () => {
     expect(scoreMatchCandidates.calls[0]?.cvMarkdown).toBe(reviewedCv + expected);
   });
 
+  it("rejects oversized reviewed text before reserving a match attempt", async () => {
+    const rateLimiter = new FakeRateLimiter({
+      ...allowedDecision(),
+      allowed: false,
+    });
+    const useCase = new CreateMatchRequestUseCase(
+      rateLimiter,
+      new FakeCvTextExtractor(),
+      new FakeMatchTicketStore(),
+      new FakeJobsRepository(),
+      new FakeEnsureFreshJobPoolForSignature(),
+      new FakeScoreMatchCandidates(),
+      new FakeLogger(),
+    );
+    const paragraph = "Backend Developer\nBuilt internal tools for the support team.\n\n";
+    const reviewedCv = paragraph.repeat(Math.ceil((CV_MAX_FILE_SIZE_BYTES + 1) / paragraph.length));
+
+    await expect(
+      useCase.execute({
+        cvMarkdown: reviewedCv,
+        ip: "203.0.113.5",
+        now: new Date("2026-07-24T10:00:00.000Z"),
+      }),
+    ).rejects.toThrow(CvFileTooLargeError);
+
+    expect(rateLimiter.calls).toHaveLength(0);
+  });
+
   it("marks the ticket failed when ensuring the job pool is fresh throws", async () => {
     const matchTicketStore = new FakeMatchTicketStore();
     const logger = new FakeLogger();

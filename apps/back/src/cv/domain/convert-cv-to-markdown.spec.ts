@@ -2,6 +2,7 @@ import {
   anonymizeMarkdownCv,
   buildAnonymizedMarkdownCv,
   convertCvTextToMarkdown,
+  stripCvContactDetails,
 } from "./convert-cv-to-markdown.js";
 
 describe("convertCvTextToMarkdown", () => {
@@ -67,6 +68,26 @@ describe("convertCvTextToMarkdown", () => {
         "\n",
       ),
     );
+  });
+});
+
+describe("stripCvContactDetails", () => {
+  it("strips email addresses with tags and subdomains and preserves their surroundings", () => {
+    const markdown = "Contact: <first.last+cv@jobs.example.co.uk>\r\nBackup: second_name@mail.example.fr";
+
+    expect(stripCvContactDetails(markdown)).toBe("Contact: <>\r\nBackup: ");
+  });
+
+  it("strips bare domains and paths while preserving .NET skills and punctuation", () => {
+    const markdown = "ASP.NET, VB.net, ADO.NET | docs.portfolio.example.co.uk/cv, asp.net/contact; portfolio.dev.";
+
+    expect(stripCvContactDetails(markdown)).toBe("ASP.NET, VB.net, ADO.NET | , ; .");
+  });
+
+  it("preserves the exact formatting of dotted technical terms without contact details", () => {
+    const markdown = "  Node.js,  System.Collections.Generic, company.project_internal.API\r\n\tVue.component\r\n";
+
+    expect(stripCvContactDetails(markdown)).toBe(markdown);
   });
 });
 
