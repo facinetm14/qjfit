@@ -35,7 +35,8 @@ liveTest("scores a representative batch through the production adapter", async (
     { title: "Commercial assurances", description: "Prospection commerciale et vente d'assurances. Pas de programmation." },
     { title: "Recruteur IT", description: "Sourcer et recruter des développeurs TypeScript. Ce poste ne développe pas." },
   ];
-  const jobs = Array.from({length: 16}, (_, i) => {
+  const batchSize = process.env.QJFIT_LIVE_SCORING_FULL_BATCH === "1" ? 50 : 16;
+  const jobs = Array.from({length: batchSize}, (_, i) => {
     const kind = kinds[i % kinds.length]!;
     return job("fiction-" + i, {...kind, description: kind.description + " Avantages fictifs, horaires et congés. Procédure de candidature et étapes des entretiens.".repeat(24)});
   });
