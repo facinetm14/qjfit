@@ -14,33 +14,23 @@ describe("daysSince", () => {
 });
 
 describe("computeRankingScore", () => {
-  it("returns the raw score with no decay when posted today", () => {
-    expect(computeRankingScore(80, 0)).toBeCloseTo(80);
+  it("keeps the raw score for today and future dates", () => {
+    expect(computeRankingScore(80, 0)).toBe(80);
+    expect(computeRankingScore(80, -2)).toBe(80);
   });
 
-  it("decays the score by exp(-daysSincePosted / decayDays)", () => {
-    const score = 80;
-    const daysSincePosted = 14;
-    const expected = 80 * Math.exp(-14 / DEFAULT_DECAY_DAYS);
-
-    expect(computeRankingScore(score, daysSincePosted)).toBeCloseTo(expected);
+  it("preserves a 78 vs 55 lead even after a long time", () => {
+    expect(computeRankingScore(78, 365)).toBeCloseTo(73);
+    expect(computeRankingScore(78, 365)).toBeGreaterThan(computeRankingScore(55, 0));
   });
 
-  it("accepts a configurable decayDays", () => {
-    const score = 100;
-    const daysSincePosted = 7;
-    const decayDays = 7;
-    const expected = 100 * Math.exp(-7 / 7);
-
-    expect(computeRankingScore(score, daysSincePosted, decayDays)).toBeCloseTo(
-      expected,
-    );
+  it("lets freshness decide between close scores", () => {
+    expect(computeRankingScore(76, 0)).toBeGreaterThan(computeRankingScore(78, 22));
   });
 
-  it("decays more for older postings than newer ones", () => {
-    const older = computeRankingScore(80, 30);
-    const newer = computeRankingScore(80, 1);
-
-    expect(newer).toBeGreaterThan(older);
+  it("respects a configurable decay period and never goes below zero", () => {
+    expect(computeRankingScore(100, DEFAULT_DECAY_DAYS)).toBeCloseTo(100 - 5 * (1 - Math.exp(-1)));
+    expect(computeRankingScore(100, 7, 7)).toBeCloseTo(100 - 5 * (1 - Math.exp(-1)));
+    expect(computeRankingScore(2, 365)).toBe(0);
   });
 });

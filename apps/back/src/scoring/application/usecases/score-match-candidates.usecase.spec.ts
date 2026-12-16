@@ -350,7 +350,7 @@ describe("ScoreMatchCandidatesUseCase", () => {
     expect(logger.errors[0]?.context).toMatchObject({ jobId: "some-other-job-id" });
   });
 
-  it("ranks results by ranking_score = score * exp(-daysSincePosted/decayDays), most relevant first", async () => {
+  it("preserves a clear relevance lead over a newer weaker match", async () => {
     const recentLowScore = buildJob({
       id: "recent-low",
       fetchedAt: new Date("2026-07-23T00:00:00.000Z"),
@@ -377,7 +377,7 @@ describe("ScoreMatchCandidatesUseCase", () => {
       now,
     });
 
-    expect(results.map((r) => r.job.id)).toEqual(["recent-low", "old-high"]);
+    expect(results.map((r) => r.job.id)).toEqual(["old-high", "recent-low"]);
     expect(results[0]?.rankingScore).toBeGreaterThan(results[1]?.rankingScore ?? 0);
   });
 
