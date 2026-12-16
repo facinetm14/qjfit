@@ -80,6 +80,7 @@ describe("OpenRouterScoringProviderAdapter", () => {
 
     const body = JSON.parse(init.body);
     expect(body.model).toBe("minimax/minimax-m3:free");
+    expect(body.provider).toEqual({ max_price: { prompt: 0, completion: 0 } });
     const userMessage = body.messages.find((m: { role: string }) => m.role === "user");
     expect(userMessage.content).toContain("Senior backend engineer");
     expect(userMessage.content).toContain("job-1");

@@ -30,7 +30,7 @@ const usageSchema = z.object({
   usage: z.object({ cost: z.number().finite().nonnegative() }),
 });
 
-// The chosen free model has no `structured_outputs` support, so JSON
+// The adapter does not require `structured_outputs` support, so JSON
 // correctness rests on this prompt (few-shot) plus the caller's existing
 // lenient per-item validation (application/usecases/scoring/
 // validate-score-result.ts) — this adapter only needs to produce *a*
@@ -129,6 +129,9 @@ export class OpenRouterScoringProviderAdapter implements ScoringProviderPort {
       },
       body: JSON.stringify({
         model: this.options.model,
+        ...(this.options.model.endsWith(":free") ? {
+          provider: { max_price: { prompt: 0, completion: 0 } },
+        } : {}),
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: buildUserMessage(cvMarkdown, jobs) },
