@@ -1,4 +1,5 @@
 export const MAX_SKILL_EVIDENCE_EXCERPT_LENGTH = 200;
+export const MAX_SKILL_EVIDENCE_PER_JOB = 32;
 
 export interface SkillEvidence {
   readonly skill: string;

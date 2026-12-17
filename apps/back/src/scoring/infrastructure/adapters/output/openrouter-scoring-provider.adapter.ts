@@ -2,7 +2,7 @@ import { inject, injectable } from "inversify";
 import type { Logger } from "pino";
 import { z } from "zod";
 import type { ScoringProviderPort } from "../../../application/ports/scoring-provider.port.js";
-import { MAX_SKILL_EVIDENCE_EXCERPT_LENGTH } from "../../../domain/score.entity.js";
+import { MAX_SKILL_EVIDENCE_EXCERPT_LENGTH, MAX_SKILL_EVIDENCE_PER_JOB } from "../../../domain/score.entity.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import { TYPES } from "@composition-root/container/types.js";
 
@@ -59,6 +59,7 @@ Rules:
 - "seniorityFit" is one of: "under-qualified", "good", "over-qualified", "unknown".
 - If nothing is notably missing or wrong, use an empty array for "missingSkills"/"redFlags".
 - For each skill attributed to the candidate, include one "skillEvidence" entry with its name, a level supported by the evidence, and one excerpt. Use the same skill name in "matchReasons".
+- Attribute at most ${MAX_SKILL_EVIDENCE_PER_JOB} skills per job, prioritizing those most relevant to the offer.
 - Copy the excerpt exactly from the supplied CV, using a single continuous passage of at most ${MAX_SKILL_EVIDENCE_EXCERPT_LENGTH} characters. Only attribute a skill at a level supported by a passage. Use an empty "skillEvidence" array when there are no supported skill claims.
 - Put verbatim CV excerpts exclusively in "skillEvidence". Use your own words in summaries, reasons, and other fields. Use short labels for skill names and levels.
 

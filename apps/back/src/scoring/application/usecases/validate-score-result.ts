@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { MAX_SKILL_EVIDENCE_EXCERPT_LENGTH, type ScoreResult } from "../../domain/score.entity.js";
+import {
+  MAX_SKILL_EVIDENCE_EXCERPT_LENGTH,
+  MAX_SKILL_EVIDENCE_PER_JOB,
+  type ScoreResult,
+} from "../../domain/score.entity.js";
 
 const skillEvidenceSchema = z.object({
   skill: z.string().trim().min(1),
@@ -15,7 +19,10 @@ const scoreResultSchema = z.object({
   missingSkills: z.array(z.string()),
   seniorityFit: z.string(),
   redFlags: z.array(z.string()),
-  skillEvidence: z.array(z.unknown()).catch([]).optional(),
+  // Reject the score if its evidence exceeds the limit. Truncating the array
+  // could leave excerpts from discarded entries in the result descriptions.
+  skillEvidence: z.custom<readonly unknown[]>(Array.isArray).catch([])
+    .refine((entries) => entries.length <= MAX_SKILL_EVIDENCE_PER_JOB).optional(),
   rawResponse: z.unknown().optional(),
 });
 

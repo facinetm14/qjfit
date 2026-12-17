@@ -452,4 +452,31 @@ describe("ScoreMatchCandidatesUseCase", () => {
     expect(scoring).toMatchObject({ skillEvidenceByJob: new Map([[job.id, [verified]]]) });
     expect(scoring.results[0]).not.toHaveProperty("skillEvidence");
   });
+
+  it("drops an over-limit evidence response while keeping a score at the limit", async () => {
+    const excerpt = "Maintenu trois API en TypeScript.";
+    const evidence = Array.from({ length: 33 }, (_, index) => ({
+      skill: `Compétence ${index + 1}`,
+      level: "Confirmé",
+      excerpt,
+    }));
+    const scoringProvider: ScoringProviderPort = {
+      scoreBatch: async () => [
+        buildScoreResult("too-many", { skillEvidence: evidence, summary: excerpt }),
+        buildScoreResult("at-limit", { skillEvidence: evidence.slice(0, 32) }),
+      ],
+    };
+    const useCase = new ScoreMatchCandidatesUseCase(
+      scoringProvider, embeddingProvider, new FakeLogger(), SINGLE_BATCH_OPTIONS,
+    );
+    const scoring = await useCase.execute({
+      cvContext: buildCvContext(),
+      cvMarkdown: excerpt,
+      now,
+      jobs: [buildJob({ id: "too-many" }), buildJob({ id: "at-limit" })],
+    });
+
+    expect(scoring.results.map(({ job }) => job.id)).toEqual(["at-limit"]);
+    expect(scoring.skillEvidenceByJob?.get("at-limit")).toHaveLength(32);
+  });
 });
