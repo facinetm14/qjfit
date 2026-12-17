@@ -10,7 +10,7 @@ function descendants(node: TestNode): TestNode[] {
   return node.children.flatMap((child) => [child, ...descendants(child)]);
 }
 
-it('shows each verified CV excerpt beside its skill and level when the offer detail opens', async () => {
+it('shows verified CV excerpts in the open offer detail and excludes them from the CSV download', async () => {
   const root = new TestNode('#root');
   const app = renderer.createApp(App);
   const flow = useMatchFlow();
@@ -51,9 +51,24 @@ it('shows each verified CV excerpt beside its skill and level when the offer det
     expect(quotes.map((node) => node.text)).toEqual(evidence.map(({ excerpt }) => excerpt));
     expect(quotes.map((node) => node.parent?.parent?.children.find((child) => child.tag === 'dt')?.text))
       .toEqual(['Python · Advanced', 'SQL · Intermediate']);
+
+    const download = vi.spyOn(URL, 'createObjectURL');
+    const link = { click: vi.fn(), href: '', download: '' };
+    vi.stubGlobal('document', { createElement: () => link });
+    const exportButton = descendants(root).find((node) => node.tag === 'button' && node.text.includes('Export CSV'));
+    expect(exportButton).toBeDefined();
+    exportButton?.fire('onClick');
+
+    const csv = await (download.mock.calls[0]?.[0] as Blob | undefined)?.text();
+    expect(link.download).toBe('qjfit-matches.csv');
+    expect(link.click).toHaveBeenCalledOnce();
+    expect(csv?.split('\r\n')[1]).toBe(
+      '88,Backend Engineer,Acme,Paris,CDI,Hybrid,France Travail,0,Python; SQL,,Experience aligns with the role.,https://example.com/job'
+    );
   } finally {
     app.unmount();
     flow.reset();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   }
 });

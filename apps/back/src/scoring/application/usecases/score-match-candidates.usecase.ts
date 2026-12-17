@@ -78,6 +78,7 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
 
     const scoredJobs = new Map<string, ScoredJob>();
     const skillEvidenceByJob = new Map<string, readonly SkillEvidence[]>();
+    const excerpts = new Set<string>();
     for (const entry of entries) {
       if (entry.result.status === "rejected") {
         this.logger.error(
@@ -129,6 +130,7 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
           rankingScore,
         });
 
+        scoreResult.skillEvidence?.forEach(({ excerpt }) => excerpts.add(excerpt));
         const skillEvidence = scoreResult.skillEvidence?.filter(({ excerpt }) =>
           input.cvMarkdown.includes(excerpt),
         );
@@ -138,8 +140,24 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
       }
     }
 
+    // The provider can repeat evidence in explanations for any offer in the batch.
+    const orderedExcerpts = [...excerpts].sort((a, b) => b.length - a.length);
+    const redact = (text: string) => orderedExcerpts.reduce(
+      (value, excerpt) => value.replaceAll(excerpt, "…"),
+      text,
+    );
+    const redactList = (values: readonly string[]) =>
+      values.filter((value) => !excerpts.has(value.trim())).map(redact);
+
     return {
-      results: [...scoredJobs.values()].sort((a, b) => b.rankingScore - a.rankingScore),
+      results: [...scoredJobs.values()].sort((a, b) => b.rankingScore - a.rankingScore).map((result) => ({
+        ...result,
+        summary: redact(result.summary),
+        matchReasons: redactList(result.matchReasons),
+        missingSkills: redactList(result.missingSkills),
+        seniorityFit: redact(result.seniorityFit),
+        redFlags: redactList(result.redFlags),
+      })),
       report: { eligible: relevant.length, sent: candidates.length, evaluated: scoredJobs.size },
       ...(skillEvidenceByJob.size ? { skillEvidenceByJob } : {}),
     };
