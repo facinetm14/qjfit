@@ -108,3 +108,7 @@ unchanged from ADR 0019 in every other respect.
 - `EmbeddingProviderPort` (ADR 0018) remains stubbed; the role gate's
   semantic-similarity fallback is still fake. Real embeddings remain an
   unscoped future item.
+
+### Free-model refresh
+
+The new default is `nvidia/nemotron-3.5-super-vl:free`. Free routes explicitly cap prompt and completion price at zero. Existing deployments that set `OPENROUTER_MODEL` must update that setting explicitly. The published free quota applies to API requests (batches), not CV analyses. A provider smoke test does not establish end-to-end latency or production capacity.

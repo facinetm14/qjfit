@@ -84,6 +84,32 @@ const SINGLE_BATCH_OPTIONS = {
 describe("ScoreMatchCandidatesUseCase", () => {
   const now = new Date("2026-07-24T00:00:00.000Z");
 
+  it("caps 500 collected offers at one 50-offer scoring request by default", async () => {
+    const batches: string[][] = [];
+    const provider: ScoringProviderPort = {
+      scoreBatch: async (_cv, jobs) => {
+        batches.push(jobs.map((job) => job.id));
+        return jobs.map((job) => buildScoreResult(job.id));
+      },
+    };
+    const useCase = new ScoreMatchCandidatesUseCase(
+      provider, embeddingProvider, new FakeLogger(), SINGLE_BATCH_OPTIONS,
+    );
+    const jobs = Array.from({ length: 500 }, (_, i) => buildJob({
+      id: i % 5 === 0 ? "irrelevant-" + i : "relevant-" + i,
+      ...(i % 5 === 0 ? { description: "Build APIs using Ruby." } : {}),
+    }));
+    await useCase.execute({
+      cvContext: buildCvContext({ techStack: ["TypeScript"] }),
+      cvMarkdown: "Fictional TypeScript developer",
+      jobs,
+      now,
+    });
+    expect(batches).toHaveLength(1);
+    expect(batches[0]).toHaveLength(50);
+    expect(batches[0]?.every((id) => id.startsWith("relevant-"))).toBe(true);
+  });
+
   it("only scores jobs that pass the relevance pre-filter", async () => {
     const relevant = buildJob({ id: "relevant" });
     const irrelevant = buildJob({ id: "irrelevant", description: "Build APIs using Ruby." });
