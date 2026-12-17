@@ -30,6 +30,14 @@ export function buildCvPassageRedactor(
     const matches = [...passages(text)].filter(({ start, end }) =>
       cvPassages.has(text.slice(start, end)),
     );
+    for (const quote of text.matchAll(/«[^»]+»|“[^”]+”|"[^"]+"/gu)) {
+      const interior = quote[0].slice(1, -1);
+      const excerpt = interior.trim();
+      if (quote.index !== undefined && excerpt && cvMarkdown.includes(excerpt)) {
+        const start = quote.index + 1 + interior.indexOf(excerpt);
+        matches.push({ start, end: start + excerpt.length });
+      }
+    }
     for (const excerpt of declaredExcerpts) {
       let start = text.indexOf(excerpt);
       while (start !== -1) {

@@ -513,6 +513,31 @@ describe("ScoreMatchCandidatesUseCase", () => {
     expect(scoring.skillEvidenceByJob).toBeUndefined();
   });
 
+  it("redacts short direct CV quotes while keeping plain skill labels", async () => {
+    const job = buildJob();
+    const scoringProvider: ScoringProviderPort = {
+      scoreBatch: async () => [buildScoreResult(job.id, {
+        summary: 'Expérience pertinente. « Projet Atlas » et “Prototype interne”. Niveau "confirmé".',
+        matchReasons: ["Machine Learning"],
+      })],
+    };
+    const useCase = new ScoreMatchCandidatesUseCase(
+      scoringProvider, embeddingProvider, new FakeLogger(), SINGLE_BATCH_OPTIONS,
+    );
+
+    const scoring = await useCase.execute({
+      cvContext: buildCvContext(),
+      cvMarkdown: "## Projet Atlas\nPrototype interne\nMachine Learning",
+      jobs: [job],
+      now,
+    });
+
+    expect(scoring.results).toMatchObject([{
+      summary: 'Expérience pertinente. « … » et “…”. Niveau "confirmé".',
+      matchReasons: ["Machine Learning"],
+    }]);
+  });
+
   it("drops an over-limit evidence response while keeping a score at the limit", async () => {
     const excerpt = "Maintenu trois API en TypeScript.";
     const evidence = Array.from({ length: 33 }, (_, index) => ({
