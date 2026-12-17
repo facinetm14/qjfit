@@ -273,7 +273,7 @@ describe("ScoreMatchCandidatesUseCase", () => {
     const bad = buildJob({ id: "bad" });
     const scoringProvider: ScoringProviderPort = {
       scoreBatch: async () => {
-        throw new Error("provider unavailable");
+        throw new Error("Maintenu trois API en TypeScript.");
       },
     };
     const logger = new FakeLogger();
@@ -286,14 +286,17 @@ describe("ScoreMatchCandidatesUseCase", () => {
 
     const { results } = await useCase.execute({
       cvContext: buildCvContext(),
-      cvMarkdown: "## EXPERIENCE",
+      cvMarkdown: "Maintenu trois API en TypeScript.",
       jobs: [good, bad],
       now,
     });
 
     expect(results).toEqual([]);
     expect(logger.errors).toHaveLength(1);
-    expect(logger.errors[0]?.context).toMatchObject({ jobIds: ["good", "bad"] });
+    expect(logger.errors[0]?.context).toEqual({
+      code: "scoring_batch_failed",
+      jobIds: ["good", "bad"],
+    });
   });
 
   it("drops only the malformed item from a batch response, keeping the rest of the batch", async () => {
@@ -302,7 +305,7 @@ describe("ScoreMatchCandidatesUseCase", () => {
     const scoringProvider: ScoringProviderPort = {
       scoreBatch: async () => [
         buildScoreResult("good"),
-        { jobId: "bad", score: "not-a-number" }, // fails schema validation
+        { jobId: "bad", score: "not-a-number", summary: "Maintenu trois API en TypeScript." },
       ],
     };
     const logger = new FakeLogger();
@@ -315,7 +318,7 @@ describe("ScoreMatchCandidatesUseCase", () => {
 
     const { results } = await useCase.execute({
       cvContext: buildCvContext(),
-      cvMarkdown: "## EXPERIENCE",
+      cvMarkdown: "Maintenu trois API en TypeScript.",
       jobs: [good, bad],
       now,
     });
@@ -323,12 +326,16 @@ describe("ScoreMatchCandidatesUseCase", () => {
     expect(results.map((r) => r.job.id)).toEqual(["good"]);
     expect(logger.errors).toHaveLength(1);
     expect(logger.errors[0]?.message).toMatch(/malformed/i);
+    expect(logger.errors[0]?.context).toEqual({
+      code: "malformed_score",
+      jobIds: ["good", "bad"],
+    });
   });
 
   it("drops a valid-looking result whose jobId doesn't match any job in its batch", async () => {
     const job = buildJob({ id: "job-1" });
     const scoringProvider: ScoringProviderPort = {
-      scoreBatch: async () => [buildScoreResult("some-other-job-id")],
+      scoreBatch: async () => [buildScoreResult("Maintenu trois API en TypeScript.")],
     };
     const logger = new FakeLogger();
     const useCase = new ScoreMatchCandidatesUseCase(
@@ -340,14 +347,17 @@ describe("ScoreMatchCandidatesUseCase", () => {
 
     const { results } = await useCase.execute({
       cvContext: buildCvContext(),
-      cvMarkdown: "## EXPERIENCE",
+      cvMarkdown: "Maintenu trois API en TypeScript.",
       jobs: [job],
       now,
     });
 
     expect(results).toEqual([]);
     expect(logger.errors).toHaveLength(1);
-    expect(logger.errors[0]?.context).toMatchObject({ jobId: "some-other-job-id" });
+    expect(logger.errors[0]?.context).toEqual({
+      code: "score_job_mismatch",
+      jobIds: ["job-1"],
+    });
   });
 
   it("ranks results by ranking_score = score * exp(-daysSincePosted/decayDays), most relevant first", async () => {

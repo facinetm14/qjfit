@@ -40,13 +40,6 @@ export interface ScoreMatchCandidatesPort {
   execute(input: ScoreMatchCandidatesInput): Promise<ScoreMatchCandidatesOutput>;
 }
 
-function toErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return "Unknown error";
-}
-
 @injectable()
 export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
   constructor(
@@ -80,12 +73,10 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
     const skillEvidenceByJob = new Map<string, readonly SkillEvidence[]>();
     const excerpts = new Set<string>();
     for (const entry of entries) {
+      const jobIds = entry.item.map((job) => job.id);
       if (entry.result.status === "rejected") {
         this.logger.error(
-          {
-            jobIds: entry.item.map((job) => job.id),
-            err: toErrorMessage(entry.result.reason),
-          },
+          { code: "scoring_batch_failed", jobIds },
           "Scoring failed for a batch; dropping every job in it from the result set",
         );
         continue;
@@ -96,7 +87,7 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
         const scoreResult = parseScoreResult(rawResult);
         if (!scoreResult) {
           this.logger.error(
-            { raw: rawResult },
+            { code: "malformed_score", jobIds },
             "Dropping a malformed score result from a batch response",
           );
           continue;
@@ -105,7 +96,7 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
         const job = jobsById.get(scoreResult.jobId);
         if (!job) {
           this.logger.error(
-            { jobId: scoreResult.jobId },
+            { code: "score_job_mismatch", jobIds },
             "Dropping a score result whose jobId doesn't match any job in its batch",
           );
           continue;
