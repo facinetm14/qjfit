@@ -1,4 +1,7 @@
 import { CreateMatchRequestUseCase } from "./create-match-request.usecase.js";
+import { GetMatchTicketUseCase } from "./get-match-ticket.usecase.js";
+import { Redis } from "ioredis";
+import { RedisMatchTicketStoreAdapter } from "../../infrastructure/adapters/output/match-ticket/redis-match-ticket-store.adapter.js";
 import type { MatchAttemptDecision, RateLimiterPort } from "@rate-limiting/application/ports/rate-limiter.port.js";
 import type { RateLimitDecision } from "@rate-limiting/domain/rate-limit-decision.entity.js";
 import type {
@@ -181,6 +184,53 @@ function flushMicrotasks(): Promise<void> {
 }
 
 describe("CreateMatchRequestUseCase", () => {
+  it("returns verified skill excerpts on the live ticket without writing them to Redis", async () => {
+    const redis = new Redis({ lazyConnect: true });
+    const records = new Map<string, string>();
+    jest.spyOn(redis, "get").mockImplementation(async (key) => records.get(String(key)) ?? null);
+    jest.spyOn(redis, "set").mockImplementation(async (key, value) => {
+      records.set(String(key), String(value));
+      return "OK";
+    });
+    const tickets = new RedisMatchTicketStoreAdapter(redis);
+    const job = buildJob();
+    const excerpt = "Maintenu trois API en TypeScript.";
+    const verified = { skill: "TypeScript", level: "Confirmé", excerpt };
+    const scores = new FakeScoreMatchCandidates();
+    const create = new CreateMatchRequestUseCase(
+      new FakeRateLimiter(allowedDecision()),
+      new FakeCvTextExtractor(),
+      tickets,
+      new FakeJobsRepository([job]),
+      new FakeEnsureFreshJobPoolForSignature(),
+      {
+        execute: async (input) => ({
+          ...await scores.execute(input),
+          skillEvidenceByJob: new Map([[job.id, [verified]]]),
+        }),
+      },
+      new FakeLogger(),
+    );
+
+    const { ticketId } = await create.execute({
+      cvMarkdown: `Backend Developer\n${excerpt}`,
+      ip: "203.0.113.5",
+      now: new Date("2026-07-24T10:00:00.000Z"),
+    });
+    await flushMicrotasks();
+
+    const live = await new GetMatchTicketUseCase(tickets).execute(ticketId);
+    expect(live).toMatchObject({
+      status: "completed",
+      results: [{ job: { id: job.id }, score: 80 }],
+      skillEvidenceByJob: { [job.id]: [verified] },
+    });
+    expect(records.get(`match-ticket:${ticketId}`)).not.toContain(excerpt);
+    const reopened = await new GetMatchTicketUseCase(new RedisMatchTicketStoreAdapter(redis)).execute(ticketId);
+    expect(reopened).toMatchObject({ status: "completed", results: [{ score: 80 }] });
+    expect(reopened).not.toHaveProperty("skillEvidenceByJob");
+  });
+
   it.each([
     { sent: 0, expected: { status: "completed", results: [], remaining: 2 } },
     { sent: 1, expected: {

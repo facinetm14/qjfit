@@ -1,4 +1,5 @@
 import type { ScoredJob, ScoringReport } from "@scoring/domain/scored-job.entity.js";
+import type { SkillEvidence } from "@scoring/domain/score.entity.js";
 
 export interface PendingMatchTicket {
   readonly id: string;
@@ -11,6 +12,7 @@ export interface CompletedMatchTicket {
   readonly status: "completed";
   readonly createdAt: Date;
   readonly results: readonly ScoredJob[];
+  readonly skillEvidenceByJob?: Readonly<Record<string, readonly SkillEvidence[]>>;
   readonly report?: ScoringReport;
   readonly remaining?: number;
 }

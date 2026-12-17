@@ -23,10 +23,12 @@ import {
 } from "@cv/domain/convert-cv-to-markdown.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
 import { MatchRateLimitExceededError } from "@rate-limiting/domain/errors/match-rate-limit-exceeded.error.js";
-import type { ScoreMatchCandidatesPort } from "@scoring/application/usecases/score-match-candidates.usecase.js";
+import type {
+  ScoreMatchCandidatesOutput,
+  ScoreMatchCandidatesPort,
+} from "@scoring/application/usecases/score-match-candidates.usecase.js";
 import { buildQuerySignature } from "@fetch-runs/domain/query-signature.js";
 import type { EnsureFreshJobPoolForSignaturePort } from "@fetch-runs/application/usecases/ensure-fresh-job-pool-for-signature.usecase.js";
-import type { MatchScoringResult } from "@scoring/domain/scored-job.entity.js";
 import { PORT_TYPES } from "@shared/application/tokens.js";
 
 export type CreateMatchRequestInput = {
@@ -129,7 +131,7 @@ export class CreateMatchRequestUseCase {
     now: Date,
     refund: RefundMatchAttempt,
   ): Promise<void> {
-    let scoring: MatchScoringResult;
+    let scoring: ScoreMatchCandidatesOutput;
     try {
       await this.ensureFreshJobPoolForSignature.execute({
         querySignature: buildQuerySignature(cvContext),
@@ -148,7 +150,7 @@ export class CreateMatchRequestUseCase {
       throw error;
     }
 
-    const { results, report } = scoring;
+    const { results, report, skillEvidenceByJob } = scoring;
     const { sent, evaluated } = report;
     const remaining = evaluated === 0 ? await this.refundAttempt(ticketId, refund) : undefined;
     if (sent > 0 && evaluated === 0) {
@@ -159,7 +161,7 @@ export class CreateMatchRequestUseCase {
       );
       return;
     }
-    await this.matchTicketStore.markCompleted(ticketId, { results, report }, remaining);
+    await this.matchTicketStore.markCompleted(ticketId, { results, report }, remaining, skillEvidenceByJob);
   }
 
   private async refundAttempt(

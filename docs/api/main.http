@@ -61,6 +61,8 @@ Mobilité : Lyon
 # eligible counts offers before the scoring limit, sent counts those sent to
 # the provider, and evaluated counts offers with one valid result. Tickets
 # written before scoring reports were introduced can omit report.
+# A live completed ticket can include skillEvidenceByJob, keyed by job ID,
+# with arrays of { skill, level, excerpt }. Poll responses use Cache-Control: no-store.
 # { status: "failed", error }
 # A terminal ticket includes remaining after returning a reserved attempt.
 # No sent offers completes with report.sent = 0. No valid results after dispatch
