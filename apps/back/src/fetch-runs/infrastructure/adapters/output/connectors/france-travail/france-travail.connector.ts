@@ -266,6 +266,11 @@ export class FranceTravailConnector implements FetchSourcePort {
         );
       }
 
+      // An empty search page has no JSON body. Preserve any previous results.
+      if (response.status === 204) {
+        break;
+      }
+
       const payload = await response.json();
       const parsed = franceTravailResponseSchema.safeParse(payload);
       if (!parsed.success) {

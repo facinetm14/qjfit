@@ -105,6 +105,35 @@ describe("FranceTravailConnector", () => {
     });
   });
 
+  it("treats a 204 with no body as zero jobs", async () => {
+    const json = jest.fn(async () => { throw new SyntaxError("Unexpected end of JSON input"); });
+    const fetcher = jest.fn(async () => ({ ...response(undefined, { status: 204 }), json }));
+    const connector = new FranceTravailConnector(
+      { baseUrl: "https://api.test", pageSize: 1, fetcher, sleep: noopSleep },
+      buildAuthClient(),
+    );
+
+    await expect(connector.fetch("run-1")).resolves.toEqual({ jobs: [] });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(json).not.toHaveBeenCalled();
+  });
+
+  it("preserves jobs from earlier pages when a following page returns 204", async () => {
+    const json = jest.fn(async () => { throw new SyntaxError("Unexpected end of JSON input"); });
+    const fetcher = jest.fn(async () => response(pageOf(1)))
+      .mockResolvedValueOnce(response(pageOf(1)))
+      .mockResolvedValueOnce({ ...response(undefined, { status: 204 }), json });
+    const connector = new FranceTravailConnector(
+      { baseUrl: "https://api.test", pageSize: 1, fetcher, sleep: noopSleep },
+      buildAuthClient(),
+    );
+
+    const result = await connector.fetch("run-1");
+    expect(result.jobs.map((job) => job.sourceJobId)).toEqual(["FT-0"]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(json).not.toHaveBeenCalled();
+  });
+
   it("throws when response is not ok", async () => {
     const fetcher = async () =>
       response(loadFixture("error-rate-limit.json"), { ok: false, status: 429 });
