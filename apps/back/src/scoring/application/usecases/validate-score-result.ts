@@ -1,10 +1,10 @@
 import { z } from "zod";
-import type { ScoreResult } from "../../domain/score.entity.js";
+import { MAX_SKILL_EVIDENCE_EXCERPT_LENGTH, type ScoreResult } from "../../domain/score.entity.js";
 
 const skillEvidenceSchema = z.object({
   skill: z.string().trim().min(1),
   level: z.string().trim().min(1),
-  excerpt: z.string().max(200).refine((excerpt) => excerpt.trim().length > 0),
+  excerpt: z.string().max(MAX_SKILL_EVIDENCE_EXCERPT_LENGTH).refine((excerpt) => excerpt.trim().length > 0),
 });
 
 const scoreResultSchema = z.object({

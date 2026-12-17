@@ -1,3 +1,5 @@
+export const MAX_SKILL_EVIDENCE_EXCERPT_LENGTH = 200;
+
 export interface SkillEvidence {
   readonly skill: string;
   readonly level: string;

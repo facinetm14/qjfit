@@ -86,6 +86,26 @@ describe("OpenRouterScoringProviderAdapter", () => {
     expect(userMessage.content).toContain("job-2");
   });
 
+  it("asks the model for exact CV evidence for each attributed skill", async () => {
+    const fetcher = jest.fn().mockResolvedValue(
+      chatCompletionResponse(JSON.stringify(scoreResultPayload)),
+    );
+    const adapter = buildAdapter(fetcher);
+
+    await adapter.scoreBatch("Déploiement de trois services FastAPI.", [job("job-1")]);
+
+    const body = JSON.parse(fetcher.mock.calls[0][1].body);
+    const prompt: string = body.messages.find((message: { role: string }) => message.role === "system").content;
+    const example = JSON.parse(prompt.slice(prompt.indexOf("[\n"), prompt.indexOf("\n\nRules:")));
+    expect(example[0].skillEvidence).toEqual([
+      { skill: "FastAPI", level: "Autonome", excerpt: "Déploiement de trois services FastAPI." },
+    ]);
+    expect(prompt).toMatch(/for each skill attributed to the candidate/i);
+    expect(prompt).toMatch(/copy.*exactly from the supplied CV/i);
+    expect(prompt).toMatch(/at most 200 characters/i);
+    expect(prompt).toMatch(/verbatim CV excerpts exclusively in "skillEvidence"/i);
+  });
+
   it("parses a well-formed JSON array response", async () => {
     const fetcher = jest.fn().mockResolvedValue(
       chatCompletionResponse(JSON.stringify(scoreResultPayload)),
