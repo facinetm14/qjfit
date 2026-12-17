@@ -453,6 +453,32 @@ describe("ScoreMatchCandidatesUseCase", () => {
     expect(scoring.results[0]).not.toHaveProperty("skillEvidence");
   });
 
+  it("keeps excerpts with invalid skill labels out of result explanations", async () => {
+    const job = buildJob();
+    const excerpt = "Maintenu trois API en TypeScript.";
+    const scoringProvider: ScoringProviderPort = {
+      scoreBatch: async () => [{
+        ...buildScoreResult(job.id, {
+          summary: `Expérience pertinente. « ${excerpt} »`,
+          matchReasons: ["TypeScript", excerpt],
+        }),
+        skillEvidence: [{ skill: " ", level: "Confirmé", excerpt }],
+      }],
+    };
+    const useCase = new ScoreMatchCandidatesUseCase(
+      scoringProvider, embeddingProvider, new FakeLogger(), SINGLE_BATCH_OPTIONS,
+    );
+
+    const scoring = await useCase.execute({ cvContext: buildCvContext(), cvMarkdown: excerpt, jobs: [job], now });
+
+    expect(scoring.results).toMatchObject([{
+      score: 80,
+      summary: "Expérience pertinente. « … »",
+      matchReasons: ["TypeScript"],
+    }]);
+    expect(scoring.skillEvidenceByJob).toBeUndefined();
+  });
+
   it("drops an over-limit evidence response while keeping a score at the limit", async () => {
     const excerpt = "Maintenu trois API en TypeScript.";
     const evidence = Array.from({ length: 33 }, (_, index) => ({

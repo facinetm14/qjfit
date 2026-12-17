@@ -121,7 +121,7 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
           rankingScore,
         });
 
-        scoreResult.skillEvidence?.forEach(({ excerpt }) => excerpts.add(excerpt));
+        scoreResult.declaredExcerpts?.forEach((excerpt) => excerpts.add(excerpt));
         const skillEvidence = scoreResult.skillEvidence?.filter(({ excerpt }) =>
           input.cvMarkdown.includes(excerpt),
         );

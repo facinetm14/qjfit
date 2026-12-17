@@ -5,11 +5,14 @@ import {
   type ScoreResult,
 } from "../../domain/score.entity.js";
 
-const skillEvidenceSchema = z.object({
+const declaredExcerptSchema = z.object({
+  excerpt: z.string().refine((excerpt) => excerpt.trim().length > 0),
+});
+
+const skillEvidenceSchema = declaredExcerptSchema.extend({
   skill: z.string().trim().min(1),
   level: z.string().trim().min(1),
-  excerpt: z.string().max(MAX_SKILL_EVIDENCE_EXCERPT_LENGTH).refine((excerpt) => excerpt.trim().length > 0),
-});
+}).refine(({ excerpt }) => excerpt.length <= MAX_SKILL_EVIDENCE_EXCERPT_LENGTH);
 
 const scoreResultSchema = z.object({
   jobId: z.string().min(1),
@@ -33,13 +36,20 @@ const scoreResultSchema = z.object({
  * the caller can log and drop just this one item — not the whole batch
  * (issue #16).
  */
-export function parseScoreResult(raw: unknown): ScoreResult | null {
+export function parseScoreResult(raw: unknown): (ScoreResult & {
+  readonly declaredExcerpts?: readonly string[];
+}) | null {
   const parsed = scoreResultSchema.safeParse(raw);
   if (!parsed.success) {
     return null;
   }
 
   const { skillEvidence: candidates, ...score } = parsed.data;
+  // Even an excerpt with unusable skill metadata can be repeated in the explanation.
+  const declaredExcerpts = candidates?.flatMap((candidate) => {
+    const declared = declaredExcerptSchema.safeParse(candidate);
+    return declared.success ? [declared.data.excerpt] : [];
+  });
   const skillEvidence = candidates?.flatMap((candidate) => {
     const evidence = skillEvidenceSchema.safeParse(candidate);
     return evidence.success ? [evidence.data] : [];
@@ -47,6 +57,7 @@ export function parseScoreResult(raw: unknown): ScoreResult | null {
 
   return {
     ...score,
+    ...(declaredExcerpts?.length ? { declaredExcerpts } : {}),
     ...(skillEvidence?.length ? { skillEvidence } : {}),
     rawResponse: score.rawResponse ?? raw,
   };
