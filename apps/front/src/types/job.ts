@@ -1,3 +1,5 @@
+import type { ApiSkillEvidence } from './match-api.js';
+
 // Source/contract/remote unions mirror apps/back/src/jobs/domain/job.entity.ts
 // and shared/domain/contract-type.ts — the two apps don't share a types
 // package, so these are kept in sync by hand.
@@ -40,6 +42,7 @@ export interface MatchedJob {
   readonly daysAgo: number;
   readonly summary: string;
   readonly reasons: readonly string[];
+  readonly skillEvidence?: readonly ApiSkillEvidence[];
   readonly gaps: readonly string[];
   readonly full: string;
   readonly url: string;

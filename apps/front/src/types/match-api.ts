@@ -45,6 +45,12 @@ export interface ApiScoringReport {
   readonly evaluated: number;
 }
 
+export interface ApiSkillEvidence {
+  readonly skill: string;
+  readonly level: string;
+  readonly excerpt: string;
+}
+
 export type ApiMatchTicket =
   | { readonly id: string; readonly status: 'pending'; readonly createdAt: string }
   | {
@@ -52,6 +58,7 @@ export type ApiMatchTicket =
       readonly status: 'completed';
       readonly createdAt: string;
       readonly results: readonly ApiScoredJob[];
+      readonly skillEvidenceByJob?: Readonly<Record<string, readonly ApiSkillEvidence[]>>;
       readonly report?: ApiScoringReport;
       readonly remaining?: number;
     }

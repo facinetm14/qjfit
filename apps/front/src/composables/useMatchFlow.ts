@@ -187,7 +187,9 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
       }
 
       const now = new Date();
-      results.value = ticket.results.map((job) => toMatchedJob(job, now));
+      results.value = ticket.results.map((job) =>
+        toMatchedJob(job, now, ticket.skillEvidenceByJob?.[job.job.id])
+      );
       report.value = ticket.report;
       panel.value = 'results';
     } catch (error) {

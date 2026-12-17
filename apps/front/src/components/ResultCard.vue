@@ -22,10 +22,21 @@
       <span v-for="gap in job.gaps" :key="`gap-${gap}`" class="tag gap">GAP: {{ gap }}</span>
     </div>
 
-    <div class="card-full" :class="{ open: isOpen }">{{ job.full }}</div>
+    <div v-if="isOpen" class="card-full">
+      <div>{{ job.full }}</div>
+      <template v-if="job.skillEvidence?.length">
+        <h3 class="evidence-heading">CV evidence</h3>
+        <dl class="evidence-list">
+          <div v-for="({ skill, level, excerpt }, index) in job.skillEvidence" :key="index">
+            <dt>{{ skill }} · {{ level }}</dt>
+            <dd><blockquote>{{ excerpt }}</blockquote></dd>
+          </div>
+        </dl>
+      </template>
+    </div>
 
     <div class="card-foot">
-      <button class="expand-toggle" @click="isOpen = !isOpen">
+      <button class="expand-toggle" type="button" :aria-expanded="isOpen" @click="isOpen = !isOpen">
         {{ isOpen ? 'Full brief ▴' : 'Full brief ▾' }}
       </button>
       <a class="orig-link" :href="job.url" target="_blank" rel="noopener">Open original listing ↗</a>
@@ -242,14 +253,33 @@ const tier = computed(() => scoreTier(props.job.score));
   text-decoration: underline;
 }
 .card-full {
-  display: none;
   font-size: 0.9rem;
   color: var(--paper-ink);
   margin-top: var(--space-3);
   line-height: 1.6;
 }
-.card-full.open {
-  display: block;
+.evidence-heading {
+  margin: var(--space-4) 0 var(--space-2);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}
+.evidence-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+.evidence-list dt {
+  font-weight: 600;
+}
+.evidence-list dd {
+  margin: var(--space-2) 0 0;
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--stamp-blue);
+}
+.evidence-list blockquote {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .orig-link {
   font-family: var(--font-mono);

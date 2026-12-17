@@ -1,43 +1,9 @@
 // @vitest-environment vue-client-renderer
-import { createRenderer, nextTick } from 'vue';
+import { nextTick } from 'vue';
 import { expect, it, vi } from 'vitest';
 import CvTextPreview from './CvTextPreview.vue';
 
-class TestNode {
-  parent: TestNode | null = null;
-  children: TestNode[] = [];
-  props: Record<string, unknown> = {};
-  text = '';
-  selectionStart = 0;
-  selectionEnd = 0;
-
-  constructor(readonly tag: string) {}
-
-  fire(handler: string) {
-    const callback = this.props[handler] as ((event: { currentTarget: TestNode }) => void) | undefined;
-    callback?.({ currentTarget: this });
-  }
-}
-
-const renderer = createRenderer<TestNode, TestNode>({
-  createElement: tag => new TestNode(tag),
-  createText: () => new TestNode('#text'),
-  createComment: () => new TestNode('#comment'),
-  insert(node, parent, anchor) {
-    parent.children.splice(anchor ? parent.children.indexOf(anchor) : parent.children.length, 0, node);
-    node.parent = parent;
-  },
-  remove(node) {
-    const siblings = node.parent?.children;
-    if (siblings) siblings.splice(siblings.indexOf(node), 1);
-    node.parent = null;
-  },
-  parentNode: node => node.parent,
-  nextSibling: node => node.parent?.children[node.parent.children.indexOf(node) + 1] ?? null,
-  setText: (node, text) => { node.text = text; },
-  setElementText: (node, text) => { node.text = text; },
-  patchProp: (node, prop, _previous, value) => { node.props[prop] = value; }
-});
+import { renderer, TestNode } from '../../test/vue-client-renderer.js';
 
 function mountPreview() {
   const root = new TestNode('#root');
