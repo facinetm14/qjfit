@@ -42,13 +42,8 @@ export class RedisMatchTicketStoreAdapter implements MatchTicketStorePort {
       ...scoring,
       ...(remaining === undefined ? {} : { remaining }),
     };
-    if (!skillEvidenceByJob?.size) {
-      await this.write(completed);
-      return;
-    }
-
     // A poll can observe completion as soon as Redis accepts the write.
-    const evidence = Object.fromEntries(skillEvidenceByJob);
+    const evidence = Object.fromEntries(skillEvidenceByJob ?? []);
     this.skillEvidence.set(id, evidence);
     const expiry = setTimeout(() => this.skillEvidence.delete(id), MATCH_TICKET_TTL_MS).unref();
     try {

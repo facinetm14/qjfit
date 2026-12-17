@@ -42,6 +42,7 @@ export interface MatchedJob {
   readonly daysAgo: number;
   readonly summary: string;
   readonly reasons: readonly string[];
+  // Live matches carry an evidence array, even when empty. Saved matches omit it.
   readonly skillEvidence?: readonly ApiSkillEvidence[];
   readonly gaps: readonly string[];
   readonly full: string;

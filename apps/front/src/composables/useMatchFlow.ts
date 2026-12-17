@@ -187,8 +187,9 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
       }
 
       const now = new Date();
+      const evidenceByJob = ticket.skillEvidenceByJob;
       results.value = ticket.results.map((job) =>
-        toMatchedJob(job, now, ticket.skillEvidenceByJob?.[job.job.id])
+        toMatchedJob(job, now, evidenceByJob === undefined ? undefined : evidenceByJob[job.job.id] ?? [])
       );
       report.value = ticket.report;
       panel.value = 'results';

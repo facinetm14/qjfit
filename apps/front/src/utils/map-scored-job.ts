@@ -24,7 +24,7 @@ export function toMatchedJob(
     daysAgo: daysSince(new Date(scoredJob.job.fetchedAt), now),
     summary: scoredJob.summary,
     reasons: scoredJob.matchReasons,
-    ...(skillEvidence?.length ? { skillEvidence } : {}),
+    ...(skillEvidence === undefined ? {} : { skillEvidence }),
     gaps: scoredJob.missingSkills,
     full: scoredJob.job.description,
     url: scoredJob.job.url

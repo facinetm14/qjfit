@@ -97,6 +97,9 @@ pattern (AGENTS.md rule 13), using **`ioredis`** as the client library:
   of three or more consecutive CV words. Short skill labels can still appear as plain text.
   Polling a different process or polling after a restart can still return a completed
   ticket from Redis with its scores and skill information.
+  The live process returns `skillEvidenceByJob` even when it is empty, and the offer card
+  displays awarded skills only when verified CV evidence is available. Completed tickets
+  recovered from Redis alone omit the map and display the stored match labels without excerpts.
 - **Async execution model**: `POST /api/match` parses the CV and generates a ticket ID
   synchronously, then kicks off the match pipeline as **in-process fire-and-forget work in
   the same Node process** (e.g. `queueMicrotask`/`setImmediate` invoking the match use case)

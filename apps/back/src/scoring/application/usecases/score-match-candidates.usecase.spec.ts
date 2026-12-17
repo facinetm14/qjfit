@@ -517,7 +517,7 @@ describe("ScoreMatchCandidatesUseCase", () => {
     const job = buildJob();
     const scoringProvider: ScoringProviderPort = {
       scoreBatch: async () => [buildScoreResult(job.id, {
-        summary: 'Expérience pertinente. « Projet Atlas » et “Prototype interne”. Niveau "confirmé".',
+        summary: 'Expérience pertinente. « Projet Atlas », “Prototype interne”, ‘Service pilote’ et ‘l’atelier’. Niveau "confirmé".',
         matchReasons: ["Machine Learning"],
       })],
     };
@@ -527,13 +527,13 @@ describe("ScoreMatchCandidatesUseCase", () => {
 
     const scoring = await useCase.execute({
       cvContext: buildCvContext(),
-      cvMarkdown: "## Projet Atlas\nPrototype interne\nMachine Learning",
+      cvMarkdown: "## Projet Atlas\nPrototype interne\nService pilote\nl’atelier\nMachine Learning",
       jobs: [job],
       now,
     });
 
     expect(scoring.results).toMatchObject([{
-      summary: 'Expérience pertinente. « … » et “…”. Niveau "confirmé".',
+      summary: 'Expérience pertinente. « … », “…”, ‘…’ et ‘…’. Niveau "confirmé".',
       matchReasons: ["Machine Learning"],
     }]);
   });

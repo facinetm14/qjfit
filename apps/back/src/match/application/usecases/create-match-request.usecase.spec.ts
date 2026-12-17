@@ -185,7 +185,7 @@ function flushMicrotasks(): Promise<void> {
 }
 
 describe("CreateMatchRequestUseCase", () => {
-  it("reopens scores and skills without saving CV excerpts copied into scoring fields", async () => {
+  it.each([true, false])("reopens scores and skills without saving CV excerpts (verified evidence: %s)", async (hasEvidence) => {
     const redis = new Redis({ lazyConnect: true });
     const records = new Map<string, string>();
     jest.spyOn(redis, "get").mockImplementation(async (key) => records.get(String(key)) ?? null);
@@ -206,7 +206,7 @@ describe("CreateMatchRequestUseCase", () => {
         missingSkills: ["Kubernetes", excerpt],
         seniorityFit: `good: ${excerpt}`,
         redFlags: [excerpt],
-        skillEvidence: [verified],
+        skillEvidence: hasEvidence ? [verified] : [],
       }] },
       { embed: async () => [1] },
       new FakeLogger(),
@@ -233,8 +233,9 @@ describe("CreateMatchRequestUseCase", () => {
     expect(live).toMatchObject({
       status: "completed",
       results: [{ job: { id: job.id }, score: 80 }],
-      skillEvidenceByJob: { [job.id]: [verified] },
     });
+    expect(live).toHaveProperty("skillEvidenceByJob", hasEvidence ? { [job.id]: [verified] } : {});
+    expect(JSON.parse(records.get(`match-ticket:${ticketId}`)!)).not.toHaveProperty("skillEvidenceByJob");
     expect(records.get(`match-ticket:${ticketId}`)).not.toContain(excerpt);
     const reopened = await new GetMatchTicketUseCase(new RedisMatchTicketStoreAdapter(redis)).execute(ticketId);
     expect(reopened).toMatchObject({

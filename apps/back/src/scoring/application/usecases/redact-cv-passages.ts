@@ -30,7 +30,8 @@ export function buildCvPassageRedactor(
     const matches = [...passages(text)].filter(({ start, end }) =>
       cvPassages.has(text.slice(start, end)),
     );
-    for (const quote of text.matchAll(/«[^»]+»|“[^”]+”|"[^"]+"/gu)) {
+    // A curly single quote inside a word is an apostrophe.
+    for (const quote of text.matchAll(/«[^»]+»|“[^”]+”|"[^"]+"|‘[^‘]+?’(?![\p{L}\p{M}\p{N}])/gu)) {
       const interior = quote[0].slice(1, -1);
       const excerpt = interior.trim();
       if (quote.index !== undefined && excerpt && cvMarkdown.includes(excerpt)) {

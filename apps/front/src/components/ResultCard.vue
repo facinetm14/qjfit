@@ -17,21 +17,25 @@
 
     <p class="card-summary">"{{ job.summary }}"</p>
 
-    <div class="tag-row">
-      <span v-for="reason in job.reasons" :key="`reason-${reason}`" class="tag reason">{{ reason }}</span>
+    <h3 v-if="job.skillEvidence === undefined" class="evidence-heading">
+      {{ job.reasons.length ? 'Saved match labels' : 'Saved result' }}
+    </h3>
+    <div v-if="matchingLabels.length || job.gaps.length" class="tag-row">
+      <span v-for="label in matchingLabels" :key="`reason-${label}`" class="tag reason">{{ label }}</span>
       <span v-for="gap in job.gaps" :key="`gap-${gap}`" class="tag gap">GAP: {{ gap }}</span>
     </div>
 
     <div v-if="isOpen" class="card-full">
       <div>{{ job.full }}</div>
-      <template v-if="job.skillEvidence?.length">
+      <template v-if="job.skillEvidence !== undefined">
         <h3 class="evidence-heading">CV evidence</h3>
-        <dl class="evidence-list">
+        <dl v-if="job.skillEvidence.length" class="evidence-list">
           <div v-for="({ skill, level, excerpt }, index) in job.skillEvidence" :key="index">
             <dt>{{ skill }} · {{ level }}</dt>
             <dd><blockquote>{{ excerpt }}</blockquote></dd>
           </div>
         </dl>
+        <p v-else>No verified CV evidence.</p>
       </template>
     </div>
 
@@ -52,6 +56,10 @@ import type { MatchedJob } from '../types/job.js';
 const props = defineProps<{ job: MatchedJob; index: number }>();
 const isOpen = ref(false);
 const tier = computed(() => scoreTier(props.job.score));
+const matchingLabels = computed(() => {
+  const evidence = props.job.skillEvidence;
+  return evidence === undefined ? props.job.reasons : [...new Set(evidence.map(({ skill }) => skill))];
+});
 </script>
 
 <style scoped>
