@@ -148,7 +148,8 @@ export class CreateMatchRequestUseCase {
       throw error;
     }
 
-    const { sent, evaluated } = scoring.report;
+    const { results, report } = scoring;
+    const { sent, evaluated } = report;
     const remaining = evaluated === 0 ? await this.refundAttempt(ticketId, refund) : undefined;
     if (sent > 0 && evaluated === 0) {
       await this.matchTicketStore.markFailed(
@@ -158,7 +159,7 @@ export class CreateMatchRequestUseCase {
       );
       return;
     }
-    await this.matchTicketStore.markCompleted(ticketId, scoring, remaining);
+    await this.matchTicketStore.markCompleted(ticketId, { results, report }, remaining);
   }
 
   private async refundAttempt(

@@ -406,4 +406,40 @@ describe("ScoreMatchCandidatesUseCase", () => {
 
     expect(receivedCvMarkdowns).toEqual(["## EXPERIENCE\n\n- 5 years of backend work"]);
   });
+
+  it("returns only short, exact CV excerpts as evidence for skill levels", async () => {
+    const job = buildJob();
+    const verified = { skill: "TypeScript", level: "Confirmé", excerpt: "Maintenu trois API en TypeScript." };
+    const longExcerpt = "Migration des services PostgreSQL. ".repeat(8).trimEnd();
+    const scoringProvider: ScoringProviderPort = {
+      scoreBatch: async () => [{
+        ...buildScoreResult(job.id),
+        skillEvidence: [
+          verified,
+          { skill: "Docker", level: "Intermédiaire", excerpt: "Déployé avec Docker." },
+          { ...verified, excerpt: verified.excerpt.toUpperCase() },
+          { skill: "PostgreSQL", level: "Confirmé", excerpt: longExcerpt },
+          { ...verified, excerpt: " " },
+          { ...verified, level: 3 },
+        ],
+      }],
+    };
+    const useCase = new ScoreMatchCandidatesUseCase(
+      scoringProvider,
+      embeddingProvider,
+      new FakeLogger(),
+      SINGLE_BATCH_OPTIONS,
+    );
+
+    const scoring = await useCase.execute({
+      cvContext: buildCvContext(),
+      cvMarkdown: `## Expérience\n${verified.excerpt}\n${longExcerpt}`,
+      jobs: [job],
+      now,
+    });
+
+    expect(scoring.results).toHaveLength(1);
+    expect(scoring).toMatchObject({ skillEvidenceByJob: new Map([[job.id, [verified]]]) });
+    expect(scoring.results[0]).not.toHaveProperty("skillEvidence");
+  });
 });

@@ -1,3 +1,9 @@
+export interface SkillEvidence {
+  readonly skill: string;
+  readonly level: string;
+  readonly excerpt: string;
+}
+
 export interface ScoreResult {
   readonly jobId: string;
   readonly score: number;
@@ -6,5 +12,6 @@ export interface ScoreResult {
   readonly missingSkills: readonly string[];
   readonly seniorityFit: string;
   readonly redFlags: readonly string[];
+  readonly skillEvidence?: readonly SkillEvidence[];
   readonly rawResponse: unknown;
 }

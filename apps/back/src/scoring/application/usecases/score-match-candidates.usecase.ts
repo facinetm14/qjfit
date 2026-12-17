@@ -5,6 +5,7 @@ import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import type { MatchScoringResult, ScoredJob } from "../../domain/scored-job.entity.js";
+import type { SkillEvidence } from "../../domain/score.entity.js";
 import { filterRelevantJobs } from "../../domain/relevance-filter.js";
 import { selectRecentCandidates } from "../../domain/recency-tiebreak.js";
 import { computeRankingScore, daysSince } from "../../domain/ranking.js";
@@ -31,8 +32,12 @@ export interface ScoreMatchCandidatesOptions {
   readonly batchSize: number;
 }
 
+export interface ScoreMatchCandidatesOutput extends MatchScoringResult {
+  readonly skillEvidenceByJob?: ReadonlyMap<string, readonly SkillEvidence[]>;
+}
+
 export interface ScoreMatchCandidatesPort {
-  execute(input: ScoreMatchCandidatesInput): Promise<MatchScoringResult>;
+  execute(input: ScoreMatchCandidatesInput): Promise<ScoreMatchCandidatesOutput>;
 }
 
 function toErrorMessage(error: unknown): string {
@@ -55,7 +60,7 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
     private readonly options: ScoreMatchCandidatesOptions,
   ) {}
 
-  async execute(input: ScoreMatchCandidatesInput): Promise<MatchScoringResult> {
+  async execute(input: ScoreMatchCandidatesInput): Promise<ScoreMatchCandidatesOutput> {
     const relevant = await filterRelevantJobs(
       input.cvContext,
       input.jobs,
@@ -72,6 +77,7 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
     );
 
     const scoredJobs = new Map<string, ScoredJob>();
+    const skillEvidenceByJob = new Map<string, readonly SkillEvidence[]>();
     for (const entry of entries) {
       if (entry.result.status === "rejected") {
         this.logger.error(
@@ -122,12 +128,20 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
           redFlags: scoreResult.redFlags,
           rankingScore,
         });
+
+        const skillEvidence = scoreResult.skillEvidence?.filter(({ excerpt }) =>
+          input.cvMarkdown.includes(excerpt),
+        );
+        if (skillEvidence?.length) {
+          skillEvidenceByJob.set(job.id, skillEvidence);
+        }
       }
     }
 
     return {
       results: [...scoredJobs.values()].sort((a, b) => b.rankingScore - a.rankingScore),
       report: { eligible: relevant.length, sent: candidates.length, evaluated: scoredJobs.size },
+      ...(skillEvidenceByJob.size ? { skillEvidenceByJob } : {}),
     };
   }
 }

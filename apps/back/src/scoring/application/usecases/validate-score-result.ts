@@ -1,6 +1,12 @@
 import { z } from "zod";
 import type { ScoreResult } from "../../domain/score.entity.js";
 
+const skillEvidenceSchema = z.object({
+  skill: z.string().trim().min(1),
+  level: z.string().trim().min(1),
+  excerpt: z.string().max(200).refine((excerpt) => excerpt.trim().length > 0),
+});
+
 const scoreResultSchema = z.object({
   jobId: z.string().min(1),
   score: z.number().min(0).max(100),
@@ -9,6 +15,7 @@ const scoreResultSchema = z.object({
   missingSkills: z.array(z.string()),
   seniorityFit: z.string(),
   redFlags: z.array(z.string()),
+  skillEvidence: z.array(z.unknown()).catch([]).optional(),
   rawResponse: z.unknown().optional(),
 });
 
@@ -25,8 +32,15 @@ export function parseScoreResult(raw: unknown): ScoreResult | null {
     return null;
   }
 
+  const { skillEvidence: candidates, ...score } = parsed.data;
+  const skillEvidence = candidates?.flatMap((candidate) => {
+    const evidence = skillEvidenceSchema.safeParse(candidate);
+    return evidence.success ? [evidence.data] : [];
+  });
+
   return {
-    ...parsed.data,
-    rawResponse: parsed.data.rawResponse ?? raw,
+    ...score,
+    ...(skillEvidence?.length ? { skillEvidence } : {}),
+    rawResponse: score.rawResponse ?? raw,
   };
 }
