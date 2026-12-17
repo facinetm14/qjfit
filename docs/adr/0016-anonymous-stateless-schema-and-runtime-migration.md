@@ -92,8 +92,9 @@ pattern (AGENTS.md rule 13), using **`ioredis`** as the client library:
 - **Match-ticket cache**: a `MatchTicketStorePort` backed by a Redis adapter holds ticket
   status and results for polling, with a short TTL (minutes, not hours, per PRD §4).
   Verified skill excerpts are kept in the matching process's memory for the same TTL.
-  Scoring removes copies of declared excerpts from ordinary result fields before they
-  reach the ticket cache or the CSV export.
+  Before ordinary result fields reach the ticket cache or CSV export, scoring removes
+  copies of declared excerpts and exact runs of three or more consecutive CV words.
+  The latter rule preserves short skill labels shared by the CV and the result.
   Polling a different process or polling after a restart can still return a completed
   ticket from Redis with its scores and skill information.
 - **Async execution model**: `POST /api/match` parses the CV and generates a ticket ID

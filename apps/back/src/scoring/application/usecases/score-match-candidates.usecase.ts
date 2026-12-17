@@ -11,6 +11,7 @@ import { selectRecentCandidates } from "../../domain/recency-tiebreak.js";
 import { computeRankingScore, daysSince } from "../../domain/ranking.js";
 import { mapWithConcurrency } from "./map-with-concurrency.js";
 import { chunk } from "./chunk.js";
+import { buildCvPassageRedactor } from "./redact-cv-passages.js";
 import { parseScoreResult } from "./validate-score-result.js";
 import { PORT_TYPES } from "@shared/application/tokens.js";
 
@@ -132,13 +133,12 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
     }
 
     // The provider can repeat evidence in explanations for any offer in the batch.
-    const orderedExcerpts = [...excerpts].sort((a, b) => b.length - a.length);
-    const redact = (text: string) => orderedExcerpts.reduce(
-      (value, excerpt) => value.replaceAll(excerpt, "…"),
-      text,
-    );
+    const redact = buildCvPassageRedactor(input.cvMarkdown, excerpts);
     const redactList = (values: readonly string[]) =>
-      values.filter((value) => !excerpts.has(value.trim())).map(redact);
+      values.flatMap((value) => {
+        const redacted = redact(value);
+        return redacted !== value && redacted.trim() === "…" ? [] : [redacted];
+      });
 
     return {
       results: [...scoredJobs.values()].sort((a, b) => b.rankingScore - a.rankingScore).map((result) => ({

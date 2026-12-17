@@ -479,6 +479,40 @@ describe("ScoreMatchCandidatesUseCase", () => {
     expect(scoring.skillEvidenceByJob).toBeUndefined();
   });
 
+  it("keeps undeclared CV passages out of result explanations", async () => {
+    const job = buildJob();
+    const excerpt = "trois API internes migrées chez Acme";
+    const scoringProvider: ScoringProviderPort = {
+      scoreBatch: async () => [buildScoreResult(job.id, {
+        summary: `Expérience pertinente. « ${excerpt} »`,
+        matchReasons: ["TypeScript", "Machine Learning", excerpt],
+        missingSkills: [`Détail : ${excerpt}`, "Docker"],
+        seniorityFit: `good (${excerpt})`,
+        redFlags: [excerpt],
+      })],
+    };
+    const useCase = new ScoreMatchCandidatesUseCase(
+      scoringProvider, embeddingProvider, new FakeLogger(), SINGLE_BATCH_OPTIONS,
+    );
+
+    const scoring = await useCase.execute({
+      cvContext: buildCvContext(),
+      cvMarkdown: `## Expérience\nProjet : ${excerpt}.\nMachine Learning`,
+      jobs: [job],
+      now,
+    });
+
+    expect(scoring.results).toMatchObject([{
+      score: 80,
+      summary: "Expérience pertinente. « … »",
+      matchReasons: ["TypeScript", "Machine Learning"],
+      missingSkills: ["Détail : …", "Docker"],
+      seniorityFit: "good (…)",
+      redFlags: [],
+    }]);
+    expect(scoring.skillEvidenceByJob).toBeUndefined();
+  });
+
   it("drops an over-limit evidence response while keeping a score at the limit", async () => {
     const excerpt = "Maintenu trois API en TypeScript.";
     const evidence = Array.from({ length: 33 }, (_, index) => ({
