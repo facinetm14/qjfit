@@ -114,3 +114,13 @@ describe('filterAndSortJobs', () => {
     expect(result.map((j) => j.id)).toEqual(['2', '3', '1']);
   });
 });
+
+it('agrees with the API ranking while keeping the raw score filter', () => {
+  const jobs = [
+    buildJob({ id: 'strong-older', score: 78, rankingScore: 74 }),
+    buildJob({ id: 'weak-recent', score: 55, rankingScore: 54 }),
+    buildJob({ id: 'close-newer', score: 76, rankingScore: 76 })
+  ];
+  const result = filterAndSortJobs(jobs, { ...baseFilters, minScore: 75, sortOrder: 'score' });
+  expect(result.map((job) => job.id)).toEqual(['close-newer', 'strong-older']);
+});

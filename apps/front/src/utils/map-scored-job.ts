@@ -17,6 +17,7 @@ export function toMatchedJob(scoredJob: ApiScoredJob, now: Date): MatchedJob {
     remote: scoredJob.job.remotePolicy,
     source: scoredJob.job.source,
     score: scoredJob.score,
+    rankingScore: scoredJob.rankingScore,
     daysAgo: daysSince(new Date(scoredJob.job.fetchedAt), now),
     summary: scoredJob.summary,
     reasons: scoredJob.matchReasons,

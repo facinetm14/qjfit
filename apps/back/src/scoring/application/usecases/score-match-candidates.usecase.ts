@@ -126,7 +126,12 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
     }
 
     return {
-      results: [...scoredJobs.values()].sort((a, b) => b.rankingScore - a.rankingScore),
+      results: [...scoredJobs.values()].sort((a, b) =>
+        b.rankingScore - a.rankingScore ||
+        b.score - a.score ||
+        Math.min(input.now.getTime(), b.job.fetchedAt.getTime()) - Math.min(input.now.getTime(), a.job.fetchedAt.getTime()) ||
+        a.job.id.localeCompare(b.job.id)
+      ),
       report: { eligible: relevant.length, sent: candidates.length, evaluated: scoredJobs.size },
     };
   }

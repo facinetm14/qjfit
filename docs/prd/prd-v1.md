@@ -159,11 +159,12 @@ Because there's no persisted profile, matching is computed **fresh, end-to-end, 
 ]
 ```
 
-Score is 0–100. Final ranking uses:
+Score is 0–100 and is shown unchanged. API and UI rank by an adjusted score; freshness can subtract at most five points to separate close scores. Final ranking uses:
 
 ```
-ranking_score = score * recency_weight
-recency_weight = exp(-days_since_posted / decay_days)
+age_days = max(0, days_since_posted)
+freshness_penalty = 5 * (1 - exp(-age_days / decay_days))
+ranking_score = max(0, score - freshness_penalty)
 decay_days = 14  (configurable)
 ```
 

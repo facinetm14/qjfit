@@ -1,5 +1,6 @@
-// PRD §3.4 final ranking: ranking_score = score * exp(-days_since_posted / decay_days).
+// PRD §3.4: freshness can move close matches, not dominate relevance.
 export const DEFAULT_DECAY_DAYS = 14;
+export const MAX_FRESHNESS_PENALTY = 5;
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -12,5 +13,7 @@ export function computeRankingScore(
   daysSincePosted: number,
   decayDays: number = DEFAULT_DECAY_DAYS,
 ): number {
-  return score * Math.exp(-daysSincePosted / decayDays);
+  const ageDays = Math.max(0, daysSincePosted);
+  const penalty = MAX_FRESHNESS_PENALTY * (1 - Math.exp(-ageDays / decayDays));
+  return Math.max(0, score - penalty);
 }

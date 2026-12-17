@@ -37,6 +37,7 @@ export interface MatchedJob {
   readonly remote: RemotePolicy;
   readonly source: string;
   readonly score: number;
+  readonly rankingScore?: number;
   readonly daysAgo: number;
   readonly summary: string;
   readonly reasons: readonly string[];

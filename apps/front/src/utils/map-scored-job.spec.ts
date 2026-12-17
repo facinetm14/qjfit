@@ -43,6 +43,7 @@ describe('toMatchedJob', () => {
       remote: 'Full',
       source: 'france-travail',
       score: 82,
+      rankingScore: 71.4,
       daysAgo: 4,
       summary: 'Strong match on stack and seniority.',
       reasons: ['FastAPI', 'PostgreSQL'],

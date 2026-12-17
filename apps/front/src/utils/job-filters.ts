@@ -37,5 +37,9 @@ export function filterAndSortJobs(jobs: readonly MatchedJob[], filters: JobFilte
       withinRecencyWindow(job.daysAgo, filters.recencyWindow)
   );
 
-  return filtered.sort((a, b) => (filters.sortOrder === 'date' ? a.daysAgo - b.daysAgo : b.score - a.score));
+  return filtered.sort((a, b) =>
+    filters.sortOrder === 'date'
+      ? a.daysAgo - b.daysAgo
+      : (b.rankingScore ?? b.score) - (a.rankingScore ?? a.score) || b.score - a.score
+  );
 }
