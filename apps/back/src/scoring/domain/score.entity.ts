@@ -20,6 +20,7 @@ export interface ScoreResult {
   readonly missingSkills: readonly string[];
   readonly seniorityFit: string;
   readonly redFlags: readonly string[];
+  readonly adjacentExperienceBonus?: number;
   readonly knockoutGaps?: readonly ScoringQualificationQuote[];
   readonly optionalQualifications?: readonly ScoringQualificationQuote[];
   readonly skillEvidence?: readonly SkillEvidence[];
