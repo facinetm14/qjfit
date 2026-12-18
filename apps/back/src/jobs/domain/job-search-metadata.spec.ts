@@ -8,6 +8,21 @@ it("normalizes explicit annual and monthly fixed pay without including bonuses o
   expect(annualSalary("500 euros par jour")).toEqual({});
 });
 
+it("retains the complete fixed annual salary range and ignores postfixed estimates", () => {
+  expect(annualSalary("40 000–47 000 € fixes par an")).toEqual({ salaryMin: 40000, salaryMax: 47000 });
+  expect(annualSalary("40 000 € à 47 000 € fixes par an")).toEqual({ salaryMin: 40000, salaryMax: 47000 });
+  for (const label of [
+    "45 000 € fixes par an (estimation)",
+    "45 000 € fixes par an (estimé)",
+    "45 000 € fixes par an (indicatif)",
+    "500–700 € / jour",
+    "Forfait de 2 000 €",
+    "Salaire selon profil",
+  ]) {
+    expect(annualSalary(label)).toEqual({});
+  }
+});
+
 it("requires explicit evidence for a work mode", () => {
   expect(workMode("Télétravail possible")).toBe("Unknown");
   expect(workMode("Télétravail intégral depuis toute la France")).toBe("Full");
