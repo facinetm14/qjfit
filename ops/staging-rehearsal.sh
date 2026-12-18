@@ -7,6 +7,7 @@ trap 'rm -rf -- "$D"' EXIT
 mkdir -p "$D/repo"
 git archive "$BASE_REV" | tar -xf - -C "$D/repo"
 git show "$REV:docker-compose.prod.yml" > "$D/repo/docker-compose.prod.yml"
+git show "$REV:apps/back/Dockerfile" > "$D/repo/apps/back/Dockerfile"
 cat > "$D/prep.sh" <<'PREP_REHEARSAL'
 set -eu
 D="$1"; cd "$D/repo"; test -r docker-compose.prod.yml
@@ -116,13 +117,18 @@ printf 'STAGE_MIGRATE_ORDER_OK migrate_end=%s api_start=%s
 ' "$mfin" "$bstart"
 "${C[@]}" exec -T back node - <<'NODE'
 const A=require('node:assert/strict'), net=require('node:net');
+const delay=(ms)=>new Promise(resolve=>setTimeout(resolve,ms));
+async function retry(check, attempts=20){
+ let last;for(let i=0;i<attempts;i++){try{return await check();}catch(e){last=e;if(i+1<attempts)await delay(400);}}
+ throw last;
+}
 async function probe(){
  const redis=new URL(process.env.REDIS_URL);
- await new Promise((ok,err)=>{ const s=net.createConnection(+redis.port,redis.hostname,()=>s.write('PING\r\n')); s.setTimeout(4000); s.on('timeout',()=>s.destroy(Error('Redis timeout'))); s.once('error',err); s.once('data',d=>{s.end(); String(d).startsWith('+PONG')?ok():err(Error('Redis reply not PONG'));});});
+ await retry(()=>new Promise((ok,err)=>{ const s=net.createConnection(+redis.port,redis.hostname,()=>s.write('PING\r\n')); s.setTimeout(1200); s.on('timeout',()=>s.destroy(Error('Redis timeout'))); s.once('error',err); s.once('data',d=>{s.end(); String(d).startsWith('+PONG')?ok():err(Error('Redis reply not PONG'));});}));
  console.log('STAGE_REDIS_PONG_FROM_BACK');
- let home;const host={host:'qjfit.facinetkouyate.dev'}; for(let i=0;i<20;i++){try{home=await fetch('http://traefik:8088/',{headers:host});if(home.ok)break;}catch{}await new Promise(r=>setTimeout(r,500));}
- A.equal(home.status,200);A.match(await home.text(),/qjfit/i);
- const api=await fetch('http://traefik:8088/api/jobs/availability',{method:'POST',headers:{...host,'content-type':'application/json'},body:JSON.stringify({ids:['fixture-stage']})}); A.equal(api.status,200);A.match(api.headers.get('content-type'),/json/); A.equal(api.headers.get('cache-control'),'no-store');
+ const host={host:'qjfit.facinetkouyate.dev'};
+ const home=await retry(async()=>{const r=await fetch('http://traefik:8088/',{headers:host,signal:AbortSignal.timeout(2500)});A.equal(r.status,200);return r;}); A.match(await home.text(),/qjfit/i);
+ const api=await retry(async()=>{const r=await fetch('http://traefik:8088/api/jobs/availability',{method:'POST',headers:{...host,'content-type':'application/json'},body:JSON.stringify({ids:['fixture-stage']}),signal:AbortSignal.timeout(2500)});A.equal(r.status,200);return r;}); A.match(api.headers.get('content-type'),/json/); A.equal(api.headers.get('cache-control'),'no-store');
  console.log('STAGE_TRAEFIK_FRONT_API_POSTGRES_OK');
  let objs=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
  const stream='BT /F1 14 Tf 50 730 Td (Backend Engineer - Fictional CV) Tj 0 -24 Td (Built TypeScript services and PostgreSQL systems for a fictional test team.) Tj ET'; objs.push('<< /Length '+Buffer.byteLength(stream)+' >>\nstream\n'+stream+'\nendstream');
@@ -140,6 +146,8 @@ bash "$D/prep.sh" "$D"
   cd "$D/repo"
   docker build -f apps/back/Dockerfile --target migrate -t "qjfit-recette-migrate:$REV" .
   docker build -f apps/back/Dockerfile --target prod -t "qjfit-recette-back:$REV" .
+  test "$(docker image inspect -f '{{json .Config.Cmd}}' "qjfit-recette-back:$REV")" = '["node","apps/back/dist/composition-root/main.js"]'
+  docker run --rm --network none --entrypoint node "qjfit-recette-back:$REV" -e 'if(process.getuid()===0)process.exit(1); require("node:fs").accessSync("/app/apps/back/dist/composition-root/main.js"); console.log("STAGE_BACK_ENTRY_OK");'
   docker build -f apps/front/Dockerfile --target prod -t "qjfit-recette-front:$REV" .
   docker pull postgres:16.3-alpine
   docker pull redis:7.2-alpine

@@ -74,4 +74,4 @@ COPY --from=build /app/apps/back/dist ./apps/back/dist
 COPY apps/back/package.json ./apps/back/package.json
 USER qjfit
 EXPOSE 3000
-CMD ["node", "apps/back/dist/main.js"]
+CMD ["node", "apps/back/dist/composition-root/main.js"]
