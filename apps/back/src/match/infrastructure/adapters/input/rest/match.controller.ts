@@ -97,7 +97,10 @@ export function createMatchRouter(deps: MatchControllerDependencies): Router {
         const editedCv = !legacyText && typeof req.body?.cvMarkdown === "string" ? req.body.cvMarkdown : undefined;
         const cvInput = legacyText
           ? { cvMarkdown: typeof req.body === "string" ? req.body : "" }
-          : editedCv !== undefined ? { cvMarkdown: editedCv }
+          : editedCv !== undefined ? {
+            cvMarkdown: editedCv,
+            ...(req.is("multipart/form-data") ? { restoreReviewedLineEndings: true as const } : {}),
+          }
           : req.file && { cvFile: { buffer: req.file.buffer, mimeType: req.file.mimetype } };
         if (!cvInput) {
           res.status(400).json({ error: "A CV file is required." });

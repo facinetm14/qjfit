@@ -44,6 +44,8 @@ Content-Type: application/pdf
 # collecting offers, shortlisting and scoring. The backend strips detected emails,
 # French phone numbers and URLs before sending the markdown to the scoring provider.
 # The response and quotas are the same as for a PDF/DOCX upload.
+# With browser multipart cvMarkdown, transport CRLF is restored to the preview LF
+# before applying the same contact stripping; JSON and plain text are unchanged.
 POST {{baseUrl}}/api/match
 Content-Type: text/plain; charset=utf-8
 

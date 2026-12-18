@@ -43,7 +43,7 @@ export type CreateMatchRequestInput = {
   readonly rankingRevision?: string;
 } & (
   | { readonly cvFile: CvFile; readonly cvMarkdown?: never }
-  | { readonly cvMarkdown: string; readonly cvFile?: never }
+  | { readonly cvMarkdown: string; readonly cvFile?: never; readonly restoreReviewedLineEndings?: true }
 );
 
 export interface CreateMatchRequestOutput {
@@ -143,7 +143,11 @@ export class CreateMatchRequestUseCase {
     input: CreateMatchRequestInput,
     refund: RefundMatchAttempt,
   ): Promise<void> {
-    const text = input.cvFile ? await this.cvTextExtractor.extract(input.cvFile) : input.cvMarkdown;
+    // Browser FormData rewrites textarea LF to CRLF on the wire. Restore the
+    // displayed text for matching, but keep the raw payload for idempotent replays.
+    const text = input.cvFile
+      ? await this.cvTextExtractor.extract(input.cvFile)
+      : input.restoreReviewedLineEndings ? input.cvMarkdown.replace(/\r\n?/g, "\n") : input.cvMarkdown;
     const detected = extractCvContext(text);
     const criteria = input.criteria ?? {};
     const cvContext: CvContext = { ...detected, targetRole: criteria.targetRole ?? detected.targetRole, salaryFloor: criteria.minimumSalary ?? detected.salaryFloor };

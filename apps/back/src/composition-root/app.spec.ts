@@ -492,6 +492,26 @@ describe("createApp", () => {
       expect(rateLimiter.calls).toHaveLength(0);
     });
 
+    incrementalIt("scores the exact visible LF text even when browser multipart sends CRLF", async () => {
+      const scorer = new FakeScoreMatchCandidates();
+      const app = createApp(pino({ enabled: false }), buildDeps({ scoreMatchCandidates: scorer }));
+      const visible = "# Backend Developer\n\nNode.js et RabbitMQ.  \n";
+      const wire = visible.replace(/\n/g, "\r\n");
+      const idempotencyKey = "93ad3191-4291-4ad8-bfa8-1959ba3bdb15";
+      const send = () => request(app).post("/api/match")
+        .set("Idempotency-Key", idempotencyKey)
+        .field("targetRole", "Backend Developer")
+        .field("cvMarkdown", wire);
+      const accepted = await send();
+      expect(accepted.status).toBe(202);
+      await flushMicrotasks();
+      expect(scorer.calls[0]?.cvMarkdown).toBe(visible);
+      const replay = await send();
+      expect(replay.status).toBe(202);
+      expect(replay.body.ticketId).toBe(accepted.body.ticketId);
+      expect(scorer.calls).toHaveLength(1);
+    });
+
     maybeIt("uses multipart search preferences before scoring and returns the qualifying offer", async () => {
       const current = new Date(Date.now() - 3_600_000);
       const jobs = [
