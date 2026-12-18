@@ -86,14 +86,20 @@ jobs:
           APP_PORT: ${{ secrets.PORT }}
           CORS_ORIGIN: ${{ secrets.CORS_ORIGIN }}
           VITE_API_URL: ${{ secrets.VITE_API_URL }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          FRANCE_TRAVAIL_CLIENT_ID: ${{ secrets.FRANCE_TRAVAIL_CLIENT_ID }}
+          FRANCE_TRAVAIL_CLIENT_SECRET: ${{ secrets.FRANCE_TRAVAIL_CLIENT_SECRET }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
-          envs: DATABASE_URL,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,APP_NODE_ENV,APP_PORT,CORS_ORIGIN,VITE_API_URL
+          envs: DATABASE_URL,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,APP_NODE_ENV,APP_PORT,CORS_ORIGIN,VITE_API_URL,OPENROUTER_API_KEY,FRANCE_TRAVAIL_CLIENT_ID,FRANCE_TRAVAIL_CLIENT_SECRET
           script: |
             set -euo pipefail
             cd ${{ secrets.VPS_DEPLOY_PATH }}
+            : "${OPENROUTER_API_KEY:?Configure the OPENROUTER_API_KEY GitHub Actions secret}"
+            : "${FRANCE_TRAVAIL_CLIENT_ID:?Configure the FRANCE_TRAVAIL_CLIENT_ID GitHub Actions secret}"
+            : "${FRANCE_TRAVAIL_CLIENT_SECRET:?Configure the FRANCE_TRAVAIL_CLIENT_SECRET GitHub Actions secret}"
             umask 077
             cat > .env <<ENVEOF
             DATABASE_URL=$DATABASE_URL
@@ -104,6 +110,9 @@ jobs:
             PORT=$APP_PORT
             CORS_ORIGIN=$CORS_ORIGIN
             VITE_API_URL=$VITE_API_URL
+            OPENROUTER_API_KEY=$OPENROUTER_API_KEY
+            FRANCE_TRAVAIL_CLIENT_ID=$FRANCE_TRAVAIL_CLIENT_ID
+            FRANCE_TRAVAIL_CLIENT_SECRET=$FRANCE_TRAVAIL_CLIENT_SECRET
             ENVEOF
             chmod 600 .env
             export GITHUB_SHA=${{ github.sha }}
