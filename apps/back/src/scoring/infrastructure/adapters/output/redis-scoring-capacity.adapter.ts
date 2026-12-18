@@ -144,7 +144,7 @@ export class RedisScoringCapacityAdapter implements ScoringCapacityPort {
           return { result: false };
         }
         const validForMs = probeId !== undefined && circuit?.state === "probing" ? circuit.expiresAt - now : undefined;
-        return { next: recordProviderOverload(current, retryAfter, now), result: true, validForMs };
+        return { next: recordProviderOverload(current, retryAfter, now), result: true, ...(validForMs === undefined ? {} : { validForMs }) };
       });
     } catch {
       return false;
