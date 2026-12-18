@@ -1,4 +1,4 @@
-import { evidenceFamilyForTarget, hasSpecializedDuty, positiveDutySpans } from "@jobs/domain/specialized-job-duty.js";
+import { evidenceFamilyForTarget, hasSpecializedDuty, positiveDutySpans, statesOnlyShortRequirements } from "@jobs/domain/specialized-job-duty.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import { extractJobDescriptionEvidence } from "@jobs/domain/job-description-evidence.js";
@@ -172,7 +172,7 @@ export async function computeRelevanceScore(
     // A requirement-only posting with the exact title remains qualified for
     // scoring, but requirements cannot override an unrelated real duty.
     const backendRequirementsOnly = job.title.trim().toLowerCase() === targetRole.trim().toLowerCase() &&
-      relevantEvidence.every(({ kind }) => kind === "requirement");
+      statesOnlyShortRequirements(job.description);
     if (family === "backend" && !specialtyDuty && !backendRequirementsOnly) return 0;
     if (titleMatch === "strong") {
       score += STRONG_ROLE_MATCH_WEIGHT;

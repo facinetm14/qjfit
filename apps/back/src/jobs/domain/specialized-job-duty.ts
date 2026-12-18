@@ -1,5 +1,21 @@
 export type RoleFamily = "data-engineering" | "product-design" | "backend";
 
+// An exact-title fallback may admit terse postings that list only requirements.
+// Check the entire original text, not the evidence extractor's lossy output.
+const SHORT_REQUIRED_SKILLS = /^[\w+#][\w+#.-]*(?:\s*(?:[,/]|\bet\b|\band\b)\s*[\w+#][\w+#.-]*)*\s+(?:requis(?:es?)?|required)$/iu;
+const SHORT_REQUIRED_EXPERIENCE = /^(?:(?:au moins|minimum|at least)\s+)?(?:\d+|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|one|two|three|four|five)\s+(?:(?:ans?|annees?)\s+d\s*['’]\s*experience|years?\s+of\s+experience)(?:\s+(?:minimum|requis(?:e|es|s)?|required))?$/iu;
+const REQUIREMENT_HEADING = /^(?:profil(?: recherche)?|exigences|competences requises|requirements|qualifications)\s*:\s*/iu;
+
+export function statesOnlyShortRequirements(text: string): boolean {
+  const clean = text.normalize("NFD").replace(/\p{M}/gu, "");
+  const statements = clean.split(/[.!?](?=\s|$)|[\n;•]/u)
+    .map(line => line.trim().replace(/^[-*]\s+/u, "").replace(REQUIREMENT_HEADING, "").trim())
+    .filter(Boolean);
+  return statements.length > 0 && statements.every(statement =>
+    SHORT_REQUIRED_SKILLS.test(statement) || SHORT_REQUIRED_EXPERIENCE.test(statement)
+  );
+}
+
 const BACKEND_TARGET = /\b(?:back ?end|developpeu(?:r|se) (?:serveur|cote serveur)|server side (?:engineer|developer))\b/u;
 const BACKEND_ACTION = /^(?:(?:vous(?: allez| devrez)?|you (?:will|must)) )?(?:developp(?:er|ez|erez)|conce(?:voir|vez|vrez)|implement(?:er|ez|erez)|(?:mettrez?|mettez) en (?:oeuvre|œuvre)|maint(?:enir|enez|iendrez)|construire|creer|corriger|fiabiliser|integrer|revoir|optimiser|diagnostiquer|build|design|develop|implement|maintain|improve|fix|debug|optimi[sz]e|integrate)\b/u;
 const BACKEND_NOMINAL_DUTY = /^(?:migration|developpement|maintenance|conception|implement(?:ation|ing)|refonte)(?: (?:des|de|d|du|of|the|nos|les|une)){0,2} (?:api(?:s)?(?: (?:internes?|rest|soap|graphql|http|grpc))?|endpoints? (?:http|rest|graphql)|services? (?:backend|back end|cote serveur))\b/u;
