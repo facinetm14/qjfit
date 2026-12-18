@@ -160,7 +160,7 @@ describe("ScoreMatchCandidatesUseCase", () => {
         provider, embeddingProvider, new FakeLogger(), { ...SINGLE_BATCH_OPTIONS, enforceCapacity: true }, capacity,
       );
       const response = await scorer.execute({ cvContext: buildCvContext(), cvMarkdown: "CV fictif TypeScript", jobs: [buildJob()], now });
-      expect(capacity.overload).toHaveBeenCalledWith(retryAfter);
+      expect(capacity.overload).toHaveBeenCalledWith(retryAfter, "probe-1");
       expect(capacity.finishProbe).not.toHaveBeenCalled();
       expect(response.report).toEqual({ eligible: 1, sent: 1, evaluated: 0 });
     },
