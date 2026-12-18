@@ -202,7 +202,10 @@ export function createMatchFlow() {
       }
 
       const now = new Date();
-      results.value = ticket.results.map((job) => toMatchedJob(job, now));
+      const evidenceByJob = ticket.skillEvidenceByJob;
+      results.value = ticket.results.map((job) =>
+        toMatchedJob(job, now, evidenceByJob === undefined ? undefined : evidenceByJob[job.job.id] ?? [])
+      );
       report.value = ticket.report;
       panel.value = 'results';
     } catch (error) {

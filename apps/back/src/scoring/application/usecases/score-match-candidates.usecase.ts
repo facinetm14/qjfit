@@ -5,11 +5,13 @@ import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import type { MatchScoringResult, ScoredJob } from "../../domain/scored-job.entity.js";
+import type { SkillEvidence } from "../../domain/score.entity.js";
 import { filterRelevantJobs } from "../../domain/relevance-filter.js";
 import { selectRecentCandidates } from "../../domain/recency-tiebreak.js";
 import { computeRankingScore, daysSince } from "../../domain/ranking.js";
 import { mapWithConcurrency } from "./map-with-concurrency.js";
 import { chunk } from "./chunk.js";
+import { buildCvPassageRedactor } from "./redact-cv-passages.js";
 import { parseScoreResult } from "./validate-score-result.js";
 import { PORT_TYPES } from "@shared/application/tokens.js";
 
@@ -32,15 +34,12 @@ export interface ScoreMatchCandidatesOptions {
   readonly batchSize: number;
 }
 
-export interface ScoreMatchCandidatesPort {
-  execute(input: ScoreMatchCandidatesInput): Promise<MatchScoringResult>;
+export interface ScoreMatchCandidatesOutput extends MatchScoringResult {
+  readonly skillEvidenceByJob?: ReadonlyMap<string, readonly SkillEvidence[]>;
 }
 
-function toErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return "Unknown error";
+export interface ScoreMatchCandidatesPort {
+  execute(input: ScoreMatchCandidatesInput): Promise<ScoreMatchCandidatesOutput>;
 }
 
 @injectable()
@@ -56,7 +55,7 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
     private readonly options: ScoreMatchCandidatesOptions,
   ) {}
 
-  async execute(input: ScoreMatchCandidatesInput): Promise<MatchScoringResult> {
+  async execute(input: ScoreMatchCandidatesInput): Promise<ScoreMatchCandidatesOutput> {
     const relevant = await filterRelevantJobs(
       input.cvContext,
       input.jobs,
@@ -75,13 +74,13 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
     );
 
     const scoredJobs = new Map<string, ScoredJob>();
+    const skillEvidenceByJob = new Map<string, readonly SkillEvidence[]>();
+    const excerpts = new Set<string>();
     for (const entry of entries) {
+      const jobIds = entry.item.map((job) => job.id);
       if (entry.result.status === "rejected") {
         this.logger.error(
-          {
-            jobIds: entry.item.map((job) => job.id),
-            err: toErrorMessage(entry.result.reason),
-          },
+          { code: "scoring_batch_failed", jobIds },
           "Scoring failed for a batch; dropping every job in it from the result set",
         );
         continue;
@@ -92,7 +91,7 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
         const scoreResult = parseScoreResult(rawResult);
         if (!scoreResult) {
           this.logger.error(
-            { raw: rawResult },
+            { code: "malformed_score", jobIds },
             "Dropping a malformed score result from a batch response",
           );
           continue;
@@ -101,7 +100,7 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
         const job = jobsById.get(scoreResult.jobId);
         if (!job) {
           this.logger.error(
-            { jobId: scoreResult.jobId },
+            { code: "score_job_mismatch", jobIds },
             "Dropping a score result whose jobId doesn't match any job in its batch",
           );
           continue;
@@ -125,8 +124,24 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
           redFlags: scoreResult.redFlags,
           rankingScore,
         });
+
+        scoreResult.declaredExcerpts?.forEach((excerpt) => excerpts.add(excerpt));
+        const skillEvidence = scoreResult.skillEvidence?.filter(({ excerpt }) =>
+          input.cvMarkdown.includes(excerpt),
+        );
+        if (skillEvidence?.length) {
+          skillEvidenceByJob.set(job.id, skillEvidence);
+        }
       }
     }
+
+    // The provider can repeat evidence in explanations for any offer in the batch.
+    const redact = buildCvPassageRedactor(input.cvMarkdown, excerpts);
+    const redactList = (values: readonly string[]) =>
+      values.flatMap((value) => {
+        const redacted = redact(value);
+        return redacted !== value && redacted.trim() === "…" ? [] : [redacted];
+      });
 
     return {
       results: [...scoredJobs.values()].sort((a, b) =>
@@ -134,8 +149,16 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
         b.score - a.score ||
         Math.min(input.now.getTime(), b.job.fetchedAt.getTime()) - Math.min(input.now.getTime(), a.job.fetchedAt.getTime()) ||
         a.job.id.localeCompare(b.job.id)
-      ),
+      ).map((result) => ({
+        ...result,
+        summary: redact(result.summary),
+        matchReasons: redactList(result.matchReasons),
+        missingSkills: redactList(result.missingSkills),
+        seniorityFit: redact(result.seniorityFit),
+        redFlags: redactList(result.redFlags),
+      })),
       report: { eligible: relevant.length, sent: candidates.length, evaluated: scoredJobs.size },
+      ...(skillEvidenceByJob.size ? { skillEvidenceByJob } : {}),
     };
   }
 }

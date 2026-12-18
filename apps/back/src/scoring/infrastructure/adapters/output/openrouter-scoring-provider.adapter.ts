@@ -2,6 +2,7 @@ import { inject, injectable } from "inversify";
 import type { Logger } from "pino";
 import { z } from "zod";
 import type { ScoringPreferences, ScoringProviderPort } from "../../../application/ports/scoring-provider.port.js";
+import { MAX_SKILL_EVIDENCE_EXCERPT_LENGTH, MAX_SKILL_EVIDENCE_PER_JOB } from "../../../domain/score.entity.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import { TYPES } from "@composition-root/container/types.js";
 
@@ -32,9 +33,7 @@ const usageSchema = z.object({
 
 // The adapter does not require `structured_outputs` support, so JSON
 // correctness rests on this prompt (few-shot) plus the caller's existing
-// lenient per-item validation (application/usecases/scoring/
-// validate-score-result.ts) — this adapter only needs to produce *a*
-// parsed array, not a schema-valid one.
+// per-item validation in application/usecases/validate-score-result.ts.
 const SYSTEM_PROMPT = `You are a job-matching scoring assistant. You receive one CV and a batch of job postings. For EACH job, score how well it matches the CV.
 
 Respond with ONLY a JSON array, no prose, no markdown code fence, one object per job, in this exact shape:
@@ -42,11 +41,14 @@ Respond with ONLY a JSON array, no prose, no markdown code fence, one object per
   {
     "jobId": "job-123",
     "score": 82,
-    "summary": "Senior Python role at a fintech scale-up. Stack matches 90%.",
-    "matchReasons": ["FastAPI", "PostgreSQL", "remote-friendly"],
+    "summary": "The candidate has practical experience deploying FastAPI services.",
+    "matchReasons": ["FastAPI", "remote-friendly"],
     "missingSkills": ["Kubernetes"],
     "seniorityFit": "good",
-    "redFlags": []
+    "redFlags": [],
+    "skillEvidence": [
+      { "skill": "FastAPI", "level": "Autonome", "excerpt": "Déploiement de trois services FastAPI." }
+    ]
   }
 ]
 
@@ -57,6 +59,10 @@ Rules:
 - Include every job from the batch, in any order.
 - "seniorityFit" is one of: "under-qualified", "good", "over-qualified", "unknown".
 - If nothing is notably missing or wrong, use an empty array for "missingSkills"/"redFlags".
+- For each skill attributed to the candidate, include one "skillEvidence" entry with its name, a level supported by the evidence, and one excerpt. Use the same skill name in "matchReasons".
+- Attribute at most ${MAX_SKILL_EVIDENCE_PER_JOB} skills per job, prioritizing those most relevant to the offer.
+- Copy the excerpt exactly from the supplied CV, using a single continuous passage of at most ${MAX_SKILL_EVIDENCE_EXCERPT_LENGTH} characters. Only attribute a skill at a level supported by a passage. Use an empty "skillEvidence" array when there are no supported skill claims.
+- Put verbatim CV excerpts exclusively in "skillEvidence". Use your own words in summaries, reasons, and other fields. Use short labels for skill names and levels.
 
 Example:
 CV: "5 years of Python/Django, based in Paris, looking for backend roles."
@@ -72,7 +78,11 @@ Expected output:
     "matchReasons": ["Python", "Django", "Paris"],
     "missingSkills": ["AWS"],
     "seniorityFit": "good",
-    "redFlags": []
+    "redFlags": [],
+    "skillEvidence": [
+      { "skill": "Python", "level": "5 ans de pratique", "excerpt": "5 years of Python/Django" },
+      { "skill": "Django", "level": "5 ans de pratique", "excerpt": "5 years of Python/Django" }
+    ]
   }
 ]`;
 
