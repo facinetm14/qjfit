@@ -42,6 +42,7 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
           dedupKey: input.dedupKey,
           fetchedAt: input.fetchedAt,
           publishedAt: input.publishedAt ?? null,
+          salaryLabel: input.salaryLabel ?? null,
           salaryMin: input.salaryMin ?? null,
           salaryMax: input.salaryMax ?? null,
         },
@@ -110,8 +111,11 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
       data: {
         ...(input.contractType === "Other" ? {} : { contractType: input.contractType }),
         remotePolicy: input.remotePolicy,
-        salaryMin: input.salaryMin ?? null,
-        salaryMax: input.salaryMax ?? null,
+        ...(input.salaryLabel === undefined ? {} : {
+          salaryLabel: input.salaryLabel,
+          salaryMin: input.salaryMin ?? null,
+          salaryMax: input.salaryMax ?? null,
+        }),
       },
     });
   }

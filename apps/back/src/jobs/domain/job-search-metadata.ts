@@ -6,6 +6,7 @@ interface AnnualSalary {
 }
 
 export function annualSalary(label: string = ""): AnnualSalary {
+  if (/(?:^|[^\p{L}\p{N}])(?:estimations?|estim[ée]e?s?|indicati(?:f|ve)s?|approximati(?:f|ve)s?)(?![\p{L}\p{N}])/iu.test(label.normalize("NFC"))) return {};
   const structured = /^(Annuel|Mensuel)\s+(?:de\s+)?(\d+(?:[.,]\d+)?)\s+Euros?(?:\s+à\s+(\d+(?:[.,]\d+)?)\s+Euros?)?(?:\s+sur\s+(\d+(?:[.,]\d+)?)\s+mois)?$/iu.exec(label.trim());
   if (structured) {
     const [, unit = "", min = "", max = min, months = "12"] = structured;
@@ -16,9 +17,12 @@ export function annualSalary(label: string = ""): AnnualSalary {
       ? { salaryMin, salaryMax }
       : {};
   }
-  const explicit = /^(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)\s*(?:€|euros?)\s+fixes?\s+par an\b/iu.exec(label.trim());
-  const salary = Number(explicit?.[1]?.replace(/\s/g, ""));
-  return salary && salary <= 999_999_999 ? { salaryMin: salary, salaryMax: salary } : {};
+  const explicit = /^(\d+(?:[ \u00a0\u202f]\d{3})*)\s*(?:(?:€|euros?)?\s*(?:à|[-–—])\s*(\d+(?:[ \u00a0\u202f]\d{3})*))?\s*(?:€|euros?)\s+fixes?\s+par an\b/iu.exec(label.trim());
+  const salaryMin = Number(explicit?.[1]?.replace(/\s/g, ""));
+  const salaryMax = explicit?.[2] ? Number(explicit[2].replace(/\s/g, "")) : salaryMin;
+  return salaryMin > 0 && salaryMin <= salaryMax && salaryMax <= 999_999_999
+    ? { salaryMin, salaryMax }
+    : {};
 }
 
 export function workMode(description: string): RemotePolicy {

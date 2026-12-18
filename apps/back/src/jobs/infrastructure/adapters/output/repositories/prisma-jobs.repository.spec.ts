@@ -12,6 +12,7 @@ import { ScoreMatchCandidatesUseCase } from "@scoring/application/usecases/score
 import { StubEmbeddingProviderAdapter } from "@scoring/infrastructure/adapters/output/embedding/stub-embedding-provider.adapter.js";
 import { StubScoringProviderAdapter } from "@scoring/infrastructure/adapters/output/stub-scoring-provider.adapter.js";
 import type { RawJob } from "@shared/domain/raw-job.entity.js";
+import { matchesSearchCriteria } from "@match/domain/match-criteria.js";
 import { CreateMatchRequestUseCase } from "@match/application/usecases/create-match-request.usecase.js";
 import type { ScoreMatchCandidatesInput } from "@scoring/application/usecases/score-match-candidates.usecase.js";
 import type { MatchCriteria } from "@match/domain/match-criteria.js";
@@ -320,6 +321,43 @@ describe("PrismaJobsRepository (integration)", () => {
       expect.objectContaining({ id: recentJob!.id, publishedAt: recent.publishedAt }),
       expect.objectContaining({ id: unknownJob!.id, publishedAt: null }),
     ]));
+  });
+
+  it("preserves the published pay label even when it cannot satisfy a fixed annual minimum", async () => {
+    const input = buildInput({ contractType: "CDI" });
+    createdSources.push(input.source);
+    const offer: RawJob = {
+      ...input,
+      publishedAt: new Date("2026-05-01T00:00:00.000Z"),
+      raw: null,
+    };
+    const persist = new NormalizeAndPersistJobsUseCase(repo);
+    const exactDate = new Date("2026-05-02T00:00:00.000Z");
+    const findOffer = async () => (await repo.findMany()).find((job) => job.source === input.source)!;
+    const sourceSalary = "40 000 à 47 000 € fixes par an";
+
+    expect(await persist.execute([{ ...offer, salaryLabel: ` ${sourceSalary} ` }])).toEqual({ created: 1, skipped: 0 });
+    const first = await findOffer();
+    expect(first).toMatchObject({ salaryLabel: sourceSalary, salaryMin: 40000, salaryMax: 47000 });
+    expect(matchesSearchCriteria(first, { minimumSalary: 45000 }, exactDate)).toBe(true);
+    expect(matchesSearchCriteria(first, { minimumSalary: 47000 }, exactDate)).toBe(true);
+    expect(matchesSearchCriteria(first, { minimumSalary: 50000 }, exactDate)).toBe(false);
+
+    expect(await persist.execute([offer])).toEqual({ created: 0, skipped: 1 });
+    expect(await findOffer()).toMatchObject({ id: first.id, salaryLabel: sourceSalary, salaryMax: 47000 });
+
+    for (const salaryLabel of [
+      "42 000 € fixes par an + prime de 8 000 €",
+      "45 000 € fixes par an (estimation)",
+      "500–700 € / jour",
+      "Forfait de 2 000 €",
+    ]) {
+      expect(await persist.execute([{ ...offer, salaryLabel }])).toEqual({ created: 0, skipped: 1 });
+      const refreshed = await findOffer();
+      expect(refreshed).toMatchObject({ id: first.id, salaryLabel });
+      expect(matchesSearchCriteria(refreshed, {}, exactDate)).toBe(true);
+      expect(matchesSearchCriteria(refreshed, { minimumSalary: 45000 }, exactDate)).toBe(false);
+    }
   });
 
   it("allows only one winner when two concurrent requests race to create the same job", async () => {
