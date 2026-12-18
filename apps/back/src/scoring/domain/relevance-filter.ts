@@ -1,4 +1,4 @@
-import { evidenceFamilyForTarget, explicitlyExcludesBackendWork, hasSpecializedDuty, positiveDutySpans } from "@jobs/domain/specialized-job-duty.js";
+import { evidenceFamilyForTarget, hasSpecializedDuty, positiveDutySpans } from "@jobs/domain/specialized-job-duty.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import { extractJobDescriptionEvidence } from "@jobs/domain/job-description-evidence.js";
@@ -134,7 +134,6 @@ export async function computeRelevanceScore(
   roleSimilarityThreshold: number,
 ): Promise<number> {
   const family = cvContext.targetRole ? evidenceFamilyForTarget(cvContext.targetRole) : null;
-  if (family === "backend" && explicitlyExcludesBackendWork(job.description)) return 0;
   const descriptionEvidence = extractJobDescriptionEvidence(job.description, family ?? undefined);
   if (descriptionEvidence.length === 0) {
     return 0;
@@ -159,7 +158,7 @@ export async function computeRelevanceScore(
     const specialtyDuty = family !== null && relevantEvidence.some(({ kind, text }) =>
       kind === "duty" && hasSpecializedDuty(text, family)
     );
-    if (!targetsRecruitment && involvesRecruitment && !specialtyDuty && !roleEvidence.some(({ kind }) => kind === "duty")) {
+    if (!targetsRecruitment && involvesRecruitment && !(family === "backend" && specialtyDuty) && !roleEvidence.some(({ kind }) => kind === "duty")) {
       return 0;
     }
     const groundedAdjacentDuty = stackOverlap > 0 && roleEvidence.some(({ kind, text }) =>

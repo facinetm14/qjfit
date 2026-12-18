@@ -25,9 +25,11 @@ async function score(target: string, title: string, description: string, technol
 describe("backend role from positive application duties", () => {
   it.each([
     ["Développeuse back-end", "Maintenance services", "Fiabiliser des services Fastify et diagnostiquer les erreurs applicatives."],
-    ["Backend Engineer", "Qualité des commandes", "Écrire les tests de contrat de l’API REST et corriger les routes qui échouent."],
+    ["Backend Engineer", "Qualité des commandes", "Écrire les tests de contrat de l’API REST et corriger les routes HTTP qui échouent."],
     ["Backend Engineer", "Fonctions de facturation", "Mettre en œuvre les endpoints de facturation et mesurer la latence."],
     ["Backend Engineer", "Disponibilité SaaS", "Diagnostiquer les requêtes PostgreSQL lentes d’une application Django."],
+    ["Backend Engineer", "Mission mixte", "Développer une API REST et maintenir les pipelines CI/CD."],
+    ["Backend Engineer", "Ingénierie produit", "Vous ne ferez pas uniquement du QA. Fiabiliser les services backend et développer des API REST."],
     ["Backend Engineer", "Identité clients", "Implémenter des jetons de session et l’authentification côté serveur."],
     ["Backend Engineer", "Intégrations partenaires", "Intégrer des API SOAP partenaires et gérer les erreurs côté serveur."],
   ])("admits a positive duty for %s / %s", async (target, title, description) => {
@@ -40,6 +42,13 @@ describe("backend role from positive application duties", () => {
     ["Backend Engineer", "Maintenir les serveurs et construire les pipelines CI/CD pour les applications TypeScript."],
     ["Backend Engineer", "Intégrer les nouveaux collaborateurs dans notre organisation et maintenir les liens avec les équipes API."],
     ["Backend Engineer", "Maintain CI/CD pipelines for the API, without writing any application code."],
+    ["Backend Engineer", "Intégrer les nouveaux collaborateurs à l’équipe en charge de l’API REST."],
+    ["Backend Engineer", "Construire des tableaux de bord pour analyser les requêtes SQL des analystes."],
+    ["Backend Engineer", "Écrire les tests de contrat pour l’API REST. Le poste est 100 % QA."],
+    ["Backend Engineer", "Maintain client applications and write PostgreSQL reports for the finance team."],
+    ["QA Automation Engineer", "Écrire des tests de contrat de l’API REST et exécuter des campagnes de non-régression."],
+    ["Frontend Engineer", "Intégrer les API REST dans une application React et corriger les composants d’interface."],
+    ["Ingénieur DevOps", "Maintenir les services applicatifs via Helm et Argo CD, et superviser leurs déploiements."],
     ["Backend Engineer", "Gérer les licences API SaaS et l’authentification des comptes via un portail administratif."],
     ["Backend Engineer", "Maintenir le portail sans développer d’API ni corriger les endpoints de facturation."],
     ["Développeur backend mobile", "Missions uniquement iOS Swift natif ; aucune API serveur à concevoir ni à maintenir."],
