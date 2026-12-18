@@ -7,14 +7,14 @@ import { toMatchedJobs } from '../utils/map-scored-job.js';
 import { asSourceRanges, visibleSections } from '../utils/cv-preview.js';
 import type { HiddenPassage, TextRange } from '../utils/cv-preview.js';
 import { validateCvFile } from '../utils/validate-cv-file.js';
+import { isMatchReceiptFresh, readMatchReceipt, writeMatchReceipt } from '../utils/match-receipt.js';
+import type { MatchReceipt } from '../utils/match-receipt.js';
 
 export type FlowPanel = 'upload' | 'scanning' | 'results' | 'limited' | 'error';
 
 const POLL_INTERVAL_MS = 2000;
 const DAILY_ATTEMPTS = 2;
-// Match tickets live for minutes, not hours (ADR 0016 §4) — bail out well
-// before that TTL rather than polling a ticket that's already expired.
-const MAX_POLL_ATTEMPTS = 90;
+const SLOW_ANALYSIS_MS = 120_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -52,6 +52,10 @@ export function createMatchFlow() {
   const attemptReturned = ref(false);
   const resetAt = ref<Date | null>(null);
   const errorMessage = ref<string | null>(null);
+  const slowAnalysis = ref(false);
+  const canRetry = ref(false);
+  let generation = 0;
+  let retrySubmission: { requestId: string; startedAt: number; cv: File | string; criteria?: SearchCriteria } | null = null;
 
   let previewLoad: ReturnType<typeof fetchCvPreview> | null = null;
 
@@ -142,24 +146,103 @@ export function createMatchFlow() {
     hiddenPassages.value = hiddenPassages.value.filter((passage) => passage.id !== id);
   }
 
-  async function pollTicket(ticketId: string): Promise<Exclude<ApiMatchTicket, { status: 'pending' }>> {
-    for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt += 1) {
-      const result = await fetchMatchTicket(ticketId);
-      if (result.kind === 'not-found') {
-        throw new Error('This match request has expired. Please try again.');
-      }
-      if (result.kind === 'error') {
-        throw new Error('Unable to check your match status. Please try again.');
+  function beginTracking(): number {
+    panel.value = 'scanning';
+    errorMessage.value = null;
+    attemptReturned.value = false;
+    canRetry.value = false;
+    slowAnalysis.value = false;
+    return ++generation;
+  }
+
+  function showFailure(message: string) {
+    errorMessage.value = message;
+    panel.value = 'error';
+  }
+
+  async function pollTicket(receipt: MatchReceipt, active: number): Promise<void> {
+    while (active === generation) {
+      slowAnalysis.value = Date.now() - receipt.startedAt >= SLOW_ANALYSIS_MS;
+      const response = await fetchMatchTicket(receipt.id).catch(() => ({ kind: 'error' as const }));
+      if (active !== generation) return;
+      if (response.kind === 'not-found') {
+        writeMatchReceipt(null);
+        showFailure('La demande a expiré ou n’a pas été reçue. Tu peux lancer une nouvelle analyse.');
+        return;
       }
 
-      if (result.ticket.status !== 'pending') {
-        return result.ticket;
+      if (response.kind === 'ok' && response.ticket.status !== 'pending') {
+        const { ticket } = response;
+        if (ticket.remaining !== undefined) {
+          checksLeft.value = ticket.remaining;
+          quotaKnown.value = true;
+          attemptReturned.value = true;
+        }
+        if (ticket.status === 'failed') {
+          writeMatchReceipt(null);
+          showFailure(ticket.error);
+        } else {
+          const now = new Date();
+          results.value = toMatchedJobs(ticket, now);
+          report.value = ticket.report;
+          panel.value = 'results';
+        }
+        return;
       }
 
       await sleep(POLL_INTERVAL_MS);
     }
+  }
 
-    throw new Error('This is taking longer than expected. Please try again.');
+  async function sendMatch(draft: NonNullable<typeof retrySubmission>) {
+    const active = beginTracking();
+    const slowTimer = setTimeout(() => {
+      if (active === generation) slowAnalysis.value = true;
+    }, Math.max(0, SLOW_ANALYSIS_MS - (Date.now() - draft.startedAt)));
+    try {
+      const submission = await submitCvMatch(draft.cv, draft.criteria, draft.requestId)
+        .catch(() => ({ kind: 'unconfirmed' as const }));
+      if (active !== generation) return;
+
+      if (submission.kind === 'unconfirmed') {
+        retrySubmission = draft;
+        canRetry.value = true;
+        showFailure('La connexion a été interrompue. Réessaie pour reprendre la même demande.');
+        return;
+      }
+
+      retrySubmission = null;
+      if (submission.kind === 'rate-limited') {
+        writeMatchReceipt(null);
+        if (submission.response.code === 'MATCH_UPLOAD_RATE_LIMIT') {
+          showFailure(submission.response.error);
+        } else {
+          resetAt.value = new Date(submission.response.resetAt);
+          checksLeft.value = 0;
+          quotaKnown.value = true;
+          panel.value = 'limited';
+        }
+        return;
+      }
+
+      if (submission.kind === 'error') {
+        writeMatchReceipt(null);
+        showFailure(submission.message);
+        return;
+      }
+
+      resetAt.value = null;
+      if (submission.response.remaining !== undefined) {
+        checksLeft.value = submission.response.remaining;
+        quotaKnown.value = true;
+      }
+
+      const accepted = { id: submission.response.ticketId, startedAt: draft.startedAt };
+      writeMatchReceipt(accepted);
+      await pollTicket(accepted, active);
+    } finally {
+      clearTimeout(slowTimer);
+    }
   }
 
   async function runCheck(criteria?: SearchCriteria) {
@@ -174,52 +257,34 @@ export function createMatchFlow() {
       return;
     }
 
-    panel.value = 'scanning';
-    errorMessage.value = null;
-    attemptReturned.value = false;
+    const requestId = crypto.randomUUID();
+    const startedAt = Date.now();
+    const cv = previewMarkdown.value ?? file;
+    retrySubmission = null;
+    selectedFile.value = null;
+    clearPreview();
+    await sendMatch({ cv, requestId, startedAt, ...(criteria === undefined ? {} : { criteria }) });
+  }
 
-    try {
-      const submission = await submitCvMatch(previewMarkdown.value ?? file, criteria);
+  async function resumeMatch(): Promise<boolean> {
+    if (panel.value === 'scanning' || panel.value === 'results') return false;
+    const receipt = readMatchReceipt();
+    if (!receipt) return false;
+    const active = beginTracking();
+    await pollTicket(receipt, active);
+    return true;
+  }
 
-      if (submission.kind === 'rate-limited') {
-        if (submission.response.code === 'MATCH_UPLOAD_RATE_LIMIT') {
-          throw new Error(submission.response.error);
-        }
-        resetAt.value = new Date(submission.response.resetAt);
-        checksLeft.value = 0;
-        quotaKnown.value = true;
-        panel.value = 'limited';
-        return;
-      }
-
-      if (submission.kind === 'error') {
-        throw new Error(submission.message);
-      }
-
-      resetAt.value = null;
-      checksLeft.value = submission.response.remaining;
-      quotaKnown.value = true;
-
-      const ticket = await pollTicket(submission.response.ticketId);
-      if (ticket.remaining !== undefined) {
-        checksLeft.value = ticket.remaining;
-        attemptReturned.value = true;
-      }
-      if (ticket.status === 'failed') {
-        throw new Error(ticket.error);
-      }
-
-      const now = new Date();
-      results.value = toMatchedJobs(ticket, now);
-      report.value = ticket.report;
-      panel.value = 'results';
-    } catch (error) {
-      errorMessage.value = error instanceof Error ? error.message : 'Something went wrong. Please try again.';
-      panel.value = 'error';
-    } finally {
-      selectedFile.value = null;
-      clearPreview();
+  async function retryMatch() {
+    if (!canRetry.value || !retrySubmission || panel.value === 'scanning') return;
+    const draft = retrySubmission;
+    if (!isMatchReceiptFresh({ id: draft.requestId, startedAt: draft.startedAt })) {
+      retrySubmission = null;
+      canRetry.value = false;
+      showFailure('La demande a expiré. Tu peux lancer une nouvelle analyse.');
+      return;
     }
+    await sendMatch(draft);
   }
 
   function onQuotaReset() {
@@ -231,6 +296,11 @@ export function createMatchFlow() {
   }
 
   function reset() {
+    generation += 1;
+    retrySubmission = null;
+    writeMatchReceipt(null);
+    slowAnalysis.value = false;
+    canRetry.value = false;
     panel.value = 'upload';
     selectedFile.value = null;
     fileError.value = null;
@@ -258,6 +328,10 @@ export function createMatchFlow() {
     attemptReturned,
     resetAt,
     errorMessage,
+    slowAnalysis,
+    canRetry,
+    resumeMatch,
+    retryMatch,
     selectFile,
     togglePreview,
     preparePreview,

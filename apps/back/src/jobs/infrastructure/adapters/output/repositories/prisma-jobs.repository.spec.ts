@@ -275,6 +275,8 @@ describe("PrismaJobsRepository (integration)", () => {
       { extract: jest.fn() },
       {
         createPending: jest.fn(),
+        claimRequest: jest.fn(async () => { throw new Error("Unexpected keyed submission in this fixture"); }),
+        discardClaim: jest.fn(async () => {}),
         markCompleted,
         markFailed,
         get: async () => null,

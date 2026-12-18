@@ -2,7 +2,7 @@ import { Router, text, type NextFunction, type Request, type Response } from "ex
 import multer from "multer";
 import { ZodError } from "zod";
 import { parseSearchCriteria } from "../../../../domain/match-criteria.js";
-import type { CreateMatchRequestUseCase } from "../../../../application/usecases/create-match-request.usecase.js";
+import { MatchRequestConflictError, type CreateMatchRequestUseCase } from "../../../../application/usecases/create-match-request.usecase.js";
 import type { GetMatchTicketUseCase } from "../../../../application/usecases/get-match-ticket.usecase.js";
 import type { PreviewCvTextUseCase } from "@cv/application/usecases/preview-cv-text.usecase.js";
 import type { CvUploadRateLimiterPort } from "@rate-limiting/application/ports/cv-upload-rate-limiter.port.js";
@@ -24,6 +24,8 @@ export interface MatchControllerDependencies {
   readonly cvUploadRateLimiter: CvUploadRateLimiterPort;
   readonly getMatchTicketUseCase: GetMatchTicketUseCase;
 }
+
+const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -100,13 +102,21 @@ export function createMatchRouter(deps: MatchControllerDependencies): Router {
           return;
         }
 
+        const requestId = req.get("Idempotency-Key");
+        if (requestId !== undefined && !REQUEST_ID.test(requestId)) {
+          res.status(400).json({ error: "Invalid match request identifier." });
+          return;
+        }
+
         const { ticketId, remaining } = await deps.createMatchRequestUseCase.execute({
+          ...(requestId ? { requestId } : {}),
           ...cvInput,
           ip: req.ip ?? "unknown",
           now: new Date(),
           criteria: parseSearchCriteria(legacyText ? {} : req.body ?? {}),
         });
 
+        res.setHeader("Cache-Control", "no-store");
         res.status(202).json({ ticketId, remaining });
       } catch (error) {
         next(error);
@@ -118,6 +128,7 @@ export function createMatchRouter(deps: MatchControllerDependencies): Router {
     "/:id",
     async (req: Request, res: Response, next: NextFunction) => {
       try {
+        res.setHeader("Cache-Control", "no-store");
         const ticketId = req.params.id;
         if (!ticketId) {
           res.status(404).json({ error: "Match ticket not found." });
@@ -148,6 +159,11 @@ function matchErrorHandler(
   res: Response,
   next: NextFunction,
 ): void {
+  if (error instanceof MatchRequestConflictError) {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(409).json({ error: error.message });
+    return;
+  }
   if (error instanceof ZodError) {
     res.status(400).json({ error: "Les critères de recherche sont invalides." });
     return;

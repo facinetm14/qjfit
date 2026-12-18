@@ -3,6 +3,7 @@ import { createMatchFlow } from './useMatchFlow.js';
 import * as matchApiClient from '../utils/match-api-client.js';
 import type { FetchCvPreviewResult } from '../utils/match-api-client.js';
 import type { ApiScoredJob } from '../types/match-api.js';
+import { readMatchReceipt, writeMatchReceipt } from '../utils/match-receipt.js';
 
 function pdfFile(): File {
   return new File(['%PDF-1.4 fake cv'], 'cv.pdf', { type: 'application/pdf' });
@@ -144,9 +145,12 @@ describe('createMatchFlow', () => {
 
     expect(fetch).toHaveBeenLastCalledWith('/api/match', {
       method: 'POST',
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      headers: expect.any(Headers),
       body: '  Ingénieure\n\n\nMobilité : Lyon  \n'
     });
+    const headers = new Headers(fetch.mock.lastCall?.[1].headers);
+    expect(headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(headers.get('idempotency-key')).toMatch(/^[a-f0-9-]{36}$/);
   });
 
   it('hides only the selected occurrence and restores just that passage after reopening', async () => {
@@ -184,9 +188,12 @@ describe('createMatchFlow', () => {
 
     expect(fetch).toHaveBeenLastCalledWith('/api/match', {
       method: 'POST',
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      headers: expect.any(Headers),
       body: 'Backend engineer\nPython and PostgreSQL'
     });
+    const headers = new Headers(fetch.mock.lastCall?.[1].headers);
+    expect(headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(headers.get('idempotency-key')).toMatch(/^[a-f0-9-]{36}$/);
     expect(flow.selectedFile.value).toBeNull();
     expect(flow.previewMarkdown.value).toBeNull();
   });
@@ -450,6 +457,87 @@ describe('createMatchFlow', () => {
 
     expect(flow.panel.value).toBe('error');
     expect(flow.errorMessage.value).toBe('scoring provider unavailable');
+  });
+
+  it('retries an unconfirmed POST with the same identifier and suppresses a double click', async () => {
+    const submit = vi.spyOn(matchApiClient, 'submitCvMatch')
+      .mockResolvedValueOnce({ kind: 'unconfirmed' })
+      .mockImplementationOnce(async (_cv, _criteria, requestId) => ({
+        kind: 'accepted', response: { ticketId: requestId!, remaining: 1 }
+      }));
+    vi.spyOn(matchApiClient, 'fetchMatchTicket').mockImplementationOnce(async (ticketId) => ({
+        kind: 'ok', ticket: { id: ticketId, status: 'completed', createdAt: new Date().toISOString(), results: [scoredJobFixture()] }
+      }));
+    const flow = createMatchFlow();
+    flow.selectFile(pdfFile());
+    await Promise.all([flow.runCheck(), flow.runCheck()]);
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(flow.canRetry.value).toBe(true);
+    await flow.retryMatch();
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(submit.mock.calls[0]?.[2]).toBe(submit.mock.calls[1]?.[2]);
+    expect(flow.panel.value).toBe('results');
+    expect(flow.selectedFile.value).toBeNull();
+  });
+
+  it('resumes the opaque receipt after reload and continues after the two-minute warning and network error', async () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal('window', { sessionStorage: {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => data.set(key, value),
+      removeItem: (key: string) => data.delete(key)
+    } });
+    const id = 'eaf24479-7335-4efa-bb78-c22e8228f85a';
+    const startedAt = Date.now() - 119_999;
+    writeMatchReceipt({ id, startedAt });
+    expect([...data.values()]).toEqual([JSON.stringify({ id, startedAt })]);
+    const submit = vi.spyOn(matchApiClient, 'submitCvMatch');
+    vi.spyOn(matchApiClient, 'fetchMatchTicket')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ kind: 'ok', ticket: { id, status: 'pending', createdAt: new Date().toISOString() } })
+      .mockResolvedValueOnce({ kind: 'ok', ticket: {
+        id, status: 'completed', createdAt: new Date().toISOString(),
+        results: [scoredJobFixture({ job: { ...scoredJobFixture().job, salaryLabel: '40–47 k€' } })],
+        report: { eligible: 1, sent: 1, evaluated: 1, appliedMinimumSalary: 45000 },
+        skillEvidenceByJob: { 'job-1': [{ skill: 'Python', level: 'Confirmé', excerpt: 'Projet fictif en Python' }] }
+      } });
+    const flow = createMatchFlow();
+    const run = flow.resumeMatch();
+    expect(flow.panel.value).toBe('scanning');
+    expect(flow.slowAnalysis.value).toBe(false);
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(flow.panel.value).toBe('scanning');
+    expect(flow.slowAnalysis.value).toBe(true);
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await run;
+    expect(flow.panel.value).toBe('results');
+    expect(submit).not.toHaveBeenCalled();
+    expect(flow.results.value[0]).toMatchObject({
+      salaryLabel: '40–47 k€',
+      appliedMinimumSalary: 45000,
+      skillEvidence: [{ skill: 'Python', excerpt: 'Projet fictif en Python' }]
+    });
+    expect(flow.report.value?.appliedMinimumSalary).toBe(45000);
+    expect(readMatchReceipt()).toEqual({ id, startedAt });
+    expect([...data.values()]).toEqual([JSON.stringify({ id, startedAt })]);
+  });
+
+  it('does not resubmit when the server confirms the resumed ticket has expired', async () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal('window', { sessionStorage: {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => data.set(key, value),
+      removeItem: (key: string) => data.delete(key)
+    } });
+    writeMatchReceipt({ id: 'eaf24479-7335-4efa-bb78-c22e8228f85a', startedAt: Date.now() });
+    const submit = vi.spyOn(matchApiClient, 'submitCvMatch');
+    vi.spyOn(matchApiClient, 'fetchMatchTicket').mockResolvedValueOnce({ kind: 'not-found' });
+    const flow = createMatchFlow();
+    await flow.resumeMatch();
+    expect(flow.panel.value).toBe('error');
+    expect(flow.canRetry.value).toBe(false);
+    expect(readMatchReceipt()).toBeNull();
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it('reset returns to the initial upload state', async () => {

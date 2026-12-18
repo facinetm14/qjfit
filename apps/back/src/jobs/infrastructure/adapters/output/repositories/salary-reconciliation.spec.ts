@@ -65,8 +65,10 @@ describe("salary selection on a deduplicated job", () => {
     expect(matchesSearchCriteria(offer!, { minimumSalary: 49001 }, now)).toBe(false);
 
     let prompt = "";
+    let policy = "";
     const fetcher: typeof fetch = async (_input, init) => {
       const body = JSON.parse(String(init?.body)) as { messages: readonly { content: string; role: string }[] };
+      policy = body.messages.find((message) => message.role === "system")?.content ?? "";
       prompt = body.messages.filter((message) => message.role === "user").map((message) => message.content).join("\n");
       return Response.json({ choices: [{ message: { content: "[]" } }] });
     };
@@ -76,6 +78,7 @@ describe("salary selection on a deduplicated job", () => {
     await scorer.scoreBatch("Profil fictif : Backend Developer PostgreSQL.", [offer!], { minimumSalary: 45000 });
     expect(prompt).toContain("fixed annual salary (EUR): 42000 to 49000");
     expect(prompt).not.toContain("fixed annual salary (EUR): 48000 to 61000");
+    expect(policy).toContain("never infer or override them from the offer description");
 
     expect(await normalize.execute(observations)).toEqual({ created: 0, skipped: 2 });
     expect((await read())[0]!.conditionsVersion).toEqual(offer!.conditionsVersion);

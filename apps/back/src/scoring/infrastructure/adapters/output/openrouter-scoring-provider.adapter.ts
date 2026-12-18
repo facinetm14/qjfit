@@ -3,6 +3,7 @@ import type { Logger } from "pino";
 import { z } from "zod";
 import type { ScoringPreferences, ScoringProviderPort } from "../../../application/ports/scoring-provider.port.js";
 import { MAX_SKILL_EVIDENCE_EXCERPT_LENGTH, MAX_SKILL_EVIDENCE_PER_JOB } from "../../../domain/score.entity.js";
+import { buildJobDescriptionContext } from "../../../domain/job-description-context.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import { TYPES } from "@composition-root/container/types.js";
 
@@ -20,10 +21,6 @@ type Fetcher = (
     readonly body: string;
   },
 ) => Promise<FetchResponse>;
-
-// PRD §3.4's stated bound on how much of a job description feeds scoring —
-// no upstream truncation exists yet, so it's applied here defensively.
-const MAX_DESCRIPTION_CHARS = 2000;
 
 const usageSchema = z.object({
   id: z.string(),
@@ -46,6 +43,8 @@ Respond with ONLY a JSON array, no prose, no markdown code fence, one object per
     "missingSkills": ["Kubernetes"],
     "seniorityFit": "good",
     "redFlags": [],
+    "knockoutGaps": [],
+    "optionalQualifications": [],
     "skillEvidence": [
       { "skill": "FastAPI", "level": "Autonome", "excerpt": "Déploiement de trois services FastAPI." }
     ]
@@ -53,7 +52,11 @@ Respond with ONLY a JSON array, no prose, no markdown code fence, one object per
 ]
 
 Rules:
-- "score" is an integer 0-100.
+- "score" is an integer 0-100 based on actual duties and required criteria. Leave optional qualifications neutral in this base score; the application adds a small bonus only with verified CV evidence, then applies the knockout ceiling.
+- For salary assessment, use only the “fixed annual salary (EUR)” fields; never infer or override them from the offer description.
+- List an explicitly disqualifying requirement in "knockoutGaps" only when that complete requirement applies and the supplied CV does not establish it. Keep the offer. Use objects like {"qualification":"Certification X","jobExcerpt":"Certification X obligatoire pour le site principal. Ou équivalence reconnue si le client l’accepte."}. "qualification" is a brief literal name from the posting, not general commentary. "jobExcerpt" quotes the entire relevant requirement group with all conditions, exceptions and alternatives, without repeated headings. If an alternative is satisfied or applicability is unclear, do not report a knockout. A generic section heading, preferred experience, or incomplete description is not proof of a knockout.
+- List a documented optional qualification in "optionalQualifications" with the same object shape only when the posting explicitly calls it optional and a verified skillEvidence entry names it in the CV. An absent optional qualification never reduces score or appears as a gap, warning, or summary criticism.
+- Job quotations go only into these qualification arrays, never into "skillEvidence". If there are no qualifying entries, return empty arrays.
 - Write the summary, match reasons, missing skills and red flags in French.
 - "jobId" must exactly match the id given for that job.
 - Include every job from the batch, in any order.
@@ -79,6 +82,8 @@ Expected output:
     "missingSkills": ["AWS"],
     "seniorityFit": "good",
     "redFlags": [],
+    "knockoutGaps": [],
+    "optionalQualifications": [],
     "skillEvidence": [
       { "skill": "Python", "level": "5 ans de pratique", "excerpt": "5 years of Python/Django" },
       { "skill": "Django", "level": "5 ans de pratique", "excerpt": "5 years of Python/Django" }
@@ -86,19 +91,14 @@ Expected output:
   }
 ]`;
 
-function truncateDescription(description: string): string {
-  return description.length > MAX_DESCRIPTION_CHARS
-    ? `${description.slice(0, MAX_DESCRIPTION_CHARS)}…`
-    : description;
-}
-
 function buildUserMessage(cvMarkdown: string, jobs: readonly Job[], preferences?: ScoringPreferences): string {
-  const jobsBlock = jobs
-    .map(
-      (job) =>
-        `- id: ${job.id}\n  title: ${job.title}\n  company: ${job.company}\n  location: ${job.location}\n  contractType: ${job.contractType}\n  fixed annual salary (EUR): ${job.salaryMin ?? "unknown"} to ${job.salaryMax ?? "unknown"}\n  description: ${truncateDescription(job.description)}`,
-    )
-    .join("\n");
+  const jobsBlock = jobs.map(job => {
+    const description = buildJobDescriptionContext(job.description);
+    const coverage = description.omittedEssentialGroups > 0
+      ? "\n  description coverage: partial; at least one duty or requirement group did not fit. Do not infer missing details."
+      : "";
+    return `- id: ${job.id}\n  title: ${job.title}\n  company: ${job.company}\n  location: ${job.location}\n  contractType: ${job.contractType}\n  fixed annual salary (EUR): ${job.salaryMin ?? "unknown"} to ${job.salaryMax ?? "unknown"}\n  description: ${description.text}${coverage}`;
+  }).join("\n");
 
   const filters = [];
   if (preferences?.targetRole) filters.push(`Visitor’s target role: ${JSON.stringify(preferences.targetRole)}. Evaluate how central that role is to the duties.`);
