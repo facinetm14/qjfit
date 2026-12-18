@@ -27,13 +27,9 @@
         <legend>Critères de recherche facultatifs</legend>
         <label class="field">
           Poste recherché
-          <input name="targetRole" :value="criteria.targetRole ?? ''" maxlength="160"
+          <input name="targetRole" :value="visibleRole" maxlength="160"
             placeholder="Ex. Développeuse backend" @input="updateRole">
         </label>
-        <button v-if="suggestedRole" class="link role-suggestion" type="button"
-          @click="criteria = { ...criteria, targetRole: suggestedRole }">
-          Utiliser le poste détecté ({{ suggestedRole }})
-        </button>
         <div class="criteria-fields">
           <label class="field">
             Date de publication
@@ -95,7 +91,7 @@ const criteria = defineModel<SearchCriteria>('criteria', { default: () => ({}) }
 const salaryHelpId = useId();
 const canSubmit = computed(() => !props.loading && Boolean(props.markdown?.trim()));
 const canSubmitFile = computed(() => !props.loading && props.markdown === null && Boolean(props.error));
-const suggestedRole = computed(() => props.detectedRole?.slice(0, 160).trim());
+const visibleRole = computed(() => criteria.value.targetRole ?? props.detectedRole?.trim().slice(0, 160) ?? '');
 
 function updateRole(event: Event) {
   criteria.value = { ...criteria.value, targetRole: (event.currentTarget as HTMLInputElement).value };
@@ -120,8 +116,13 @@ function updateSalary(event: Event) {
 
 function submit() {
   if (!canSubmit.value && !canSubmitFile.value) return;
-  const { targetRole, ...filters } = criteria.value;
-  const role = targetRole?.trim();
+  const { publishedWithinHours, remotePolicy, minimumSalary } = criteria.value;
+  const filters = {
+    ...(publishedWithinHours !== undefined ? { publishedWithinHours } : {}),
+    ...(remotePolicy !== undefined ? { remotePolicy } : {}),
+    ...(minimumSalary !== undefined ? { minimumSalary } : {})
+  };
+  const role = visibleRole.value.trim();
   emit('submit', role ? { ...filters, targetRole: role } : filters);
 }
 </script>
@@ -139,9 +140,5 @@ function submit() {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   gap: 12px;
   margin: 12px 0 6px;
-}
-.role-suggestion {
-  text-align: left;
-  overflow-wrap: anywhere;
 }
 </style>
