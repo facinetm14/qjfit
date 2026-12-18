@@ -25,6 +25,12 @@ export function officialOfferLink(source: OfferSource, value: string): string | 
   }
 }
 
+export function availableOfferLink(availability: OfferAvailability | undefined) {
+  if (availability?.status !== 'active') return null;
+  const href = officialOfferLink(availability.source, availability.url);
+  return href ? { href, source: availability.source } : null;
+}
+
 export function readAvailability(payload: unknown, requested: readonly string[]): ReadonlyMap<string, OfferAvailability> {
   const byId = new Map<string, OfferAvailability>();
   if (typeof payload !== 'object' || payload === null || !('offers' in payload) || !Array.isArray(payload.offers)) return byId;

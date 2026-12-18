@@ -1,5 +1,7 @@
 import { remotePolicyLabel, sourceLabel, type MatchedJob } from '../types/job.js';
 
+import { availableOfferLink, type OfferAvailability } from './offer-availability.js';
+
 const HEADERS = [
   'Score',
   'Title',
@@ -20,7 +22,7 @@ function csvEscape(value: string | number): string {
   return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
 }
 
-function jobToRow(job: MatchedJob): string[] {
+function jobToRow(job: MatchedJob, availability?: OfferAvailability): string[] {
   return [
     String(job.score),
     job.title,
@@ -33,11 +35,11 @@ function jobToRow(job: MatchedJob): string[] {
     job.reasons.join('; '),
     job.gaps.join('; '),
     job.summary,
-    job.url
+    availableOfferLink(availability)?.href ?? ''
   ];
 }
 
-export function jobsToCsv(jobs: readonly MatchedJob[]): string {
-  const rows = [HEADERS, ...jobs.map(jobToRow)];
+export function jobsToCsv(jobs: readonly MatchedJob[], availability?: ReadonlyMap<string, OfferAvailability>): string {
+  const rows = [HEADERS, ...jobs.map(job => jobToRow(job, availability?.get(job.id)))];
   return rows.map((row) => row.map(csvEscape).join(',')).join('\r\n');
 }
