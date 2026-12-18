@@ -102,7 +102,7 @@ describe('createMatchFlow', () => {
 
     await flow.togglePreview();
 
-    expect(previewSpy).toHaveBeenCalledWith(file);
+    expect(previewSpy).toHaveBeenCalledWith(file, expect.any(AbortSignal));
     expect(flow.isPreviewOpen.value).toBe(true);
     expect(flow.previewMarkdown.value).toBe('## EXPERIENCE\n\nBackend Engineer at Acme');
     expect(submitSpy).not.toHaveBeenCalled();
@@ -270,7 +270,7 @@ describe('createMatchFlow', () => {
 
     await flow.togglePreview();
 
-    expect(previewSpy).toHaveBeenLastCalledWith(secondFile);
+    expect(previewSpy).toHaveBeenLastCalledWith(secondFile, expect.any(AbortSignal));
     expect(flow.previewMarkdown.value).toBe('second cv');
   });
 
@@ -343,6 +343,106 @@ describe('createMatchFlow', () => {
     await currentPreview;
     expect(flow.previewMarkdown.value).toBe('Current selection');
     expect(flow.isPreviewLoading.value).toBe(false);
+  });
+
+  it('only accepts C, keeps analysis disabled while reading, and submits the latest reviewed text', async () => {
+    let finishB!: (result: FetchCvPreviewResult) => void;
+    let finishC!: (result: FetchCvPreviewResult) => void;
+    const cText = 'Texte C, Python';
+    const preview = vi.spyOn(matchApiClient, 'fetchCvPreview')
+      .mockResolvedValueOnce({ kind: 'ok', markdown: 'Texte A, adresse secrète', targetRole: 'Texte A' })
+      .mockImplementationOnce(() => new Promise(resolve => { finishB = resolve; }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishC = resolve; }));
+    const submit = vi.spyOn(matchApiClient, 'submitCvMatch').mockResolvedValueOnce({
+      kind: 'error', message: 'Stop after inspection'
+    });
+    const flow = createMatchFlow();
+    const a = pdfFile();
+    const b = new File(['B'], 'B.pdf', { type: 'application/pdf' });
+    const c = new File(['C'], 'C.pdf', { type: 'application/pdf' });
+    flow.selectFile(a);
+    await flow.preparePreview();
+    flow.hidePreviewPassage({ start: 9, end: 24 });
+
+    const revision = flow.cvRevision.value;
+    const bReading = flow.replaceFile(b);
+    const cReading = flow.replaceFile(c);
+    expect(preview.mock.calls[1]?.[1]?.aborted).toBe(true);
+    expect(flow.selectedFile.value).toBe(a);
+    expect(flow.isPreviewLoading.value).toBe(true);
+    await flow.runCheck();
+    expect(submit).not.toHaveBeenCalled();
+
+    finishC({ kind: 'ok', markdown: cText, targetRole: 'Texte C' });
+    await cReading;
+    finishB({ kind: 'error', message: 'Erreur PDF B' });
+    await bReading;
+    expect(flow.selectedFile.value).toBe(c);
+    expect(flow.cvRevision.value).toBe(revision + 1);
+    expect(flow.previewMarkdown.value).toBe(cText);
+    expect(flow.detectedRole.value).toBe('Texte C');
+    expect(flow.hiddenPassages.value).toEqual([]);
+    expect(flow.reviewReplacement.value).toBe(true);
+    expect(flow.replacementError.value).toBeNull();
+    expect(flow.isPreviewLoading.value).toBe(false);
+
+    await flow.runCheck({ remotePolicy: 'Hybrid' });
+    expect(submit).toHaveBeenCalledExactlyOnceWith(cText, { remotePolicy: 'Hybrid' }, expect.any(String));
+  });
+
+  it.each([
+    { file: () => new File(['x'], 'C.txt', { type: 'text/plain' }), error: 'Choisissez un fichier PDF ou DOCX.' },
+    { file: () => new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'C.pdf', { type: 'application/pdf' }), error: 'Le fichier dépasse la limite de 5 Mo.' },
+    { file: () => new File(['x'], 'C.pdf', { type: 'application/pdf' }), error: 'Ce CV ne contient pas de texte lisible.' },
+  ])('retains A and its reviewed text/marks when C fails with $error', async ({ file, error }) => {
+    const preview = vi.spyOn(matchApiClient, 'fetchCvPreview')
+      .mockResolvedValueOnce({ kind: 'ok', markdown: 'Texte A, adresse secrète' })
+      .mockResolvedValueOnce({ kind: 'ok', markdown: ' \n ' });
+    const flow = createMatchFlow();
+    const a = pdfFile();
+    flow.selectFile(a);
+    await flow.preparePreview();
+    flow.hidePreviewPassage({ start: 9, end: 24 });
+    const masked = flow.previewMarkdown.value;
+    const hidden = flow.hiddenPassages.value;
+    const revision = flow.cvRevision.value;
+
+    await flow.replaceFile(file());
+    expect(flow.selectedFile.value).toBe(a);
+    expect(flow.cvRevision.value).toBe(revision);
+    expect(flow.previewMarkdown.value).toBe(masked);
+    expect(flow.hiddenPassages.value).toEqual(hidden);
+    expect(flow.replacementError.value).toBe(error);
+    expect(flow.isPreviewLoading.value).toBe(false);
+    expect(preview.mock.calls.length).toBe(error.includes('lisible') ? 2 : 1);
+    const submit = vi.spyOn(matchApiClient, 'submitCvMatch').mockResolvedValue({
+      kind: 'error', message: 'Stop after inspection'
+    });
+    await flow.runCheck();
+    expect(submit).toHaveBeenCalledExactlyOnceWith(masked, undefined, expect.any(String));
+  });
+
+  it('aborts a pending replacement on removal and ignores its eventual result', async () => {
+    let finished!: (result: FetchCvPreviewResult) => void;
+    const preview = vi.spyOn(matchApiClient, 'fetchCvPreview')
+      .mockResolvedValueOnce({ kind: 'ok', markdown: 'Texte A, adresse secrète', targetRole: 'Texte A' })
+      .mockImplementationOnce(() => new Promise(resolve => { finished = resolve; }));
+    const flow = createMatchFlow();
+    flow.selectFile(pdfFile());
+    await flow.preparePreview();
+    flow.hidePreviewPassage({ start: 9, end: 24 });
+    const replacement = flow.replaceFile(new File(['B'], 'B.pdf', { type: 'application/pdf' }));
+
+    flow.reset();
+    expect(preview.mock.calls[1]?.[1]?.aborted).toBe(true);
+    finished({ kind: 'ok', markdown: 'Late B', targetRole: 'Late B' });
+    await replacement;
+    expect(flow.selectedFile.value).toBeNull();
+    expect(flow.previewMarkdown.value).toBeNull();
+    expect(flow.detectedRole.value).toBeNull();
+    expect(flow.hiddenPassages.value).toEqual([]);
+    expect(flow.isPreviewLoading.value).toBe(false);
+    expect(flow.replacementError.value).toBeNull();
   });
 
   it('polls the ticket until it completes, then renders ranked results and updates the remaining count', async () => {
