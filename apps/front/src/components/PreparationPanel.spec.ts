@@ -136,7 +136,7 @@ it('clears selection and occurrence search when a different accepted CV has the 
     textarea.selectionEnd = 5;
     textarea.fire('onSelect');
     await nextTick();
-    const hide = () => root.find(node => node.tag === 'button' && node.text === 'Masquer la sélection')!;
+    const hide = () => root.find(node => node.tag === 'button' && node.props.class === 'secondary')!;
     expect(hide().props.disabled).toBe(false);
     const occurrenceStatus = () => root.find(node => node.props.role === 'status');
     expect(occurrenceStatus()).toBeDefined();
