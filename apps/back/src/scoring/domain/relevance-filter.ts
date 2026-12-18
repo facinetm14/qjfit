@@ -1,4 +1,4 @@
-import { evidenceFamilyForTarget, hasSpecializedDuty, positiveDutySpans } from "@jobs/domain/specialized-job-duty.js";
+import { evidenceFamilyForTarget, explicitlyExcludesBackendWork, hasSpecializedDuty, positiveDutySpans } from "@jobs/domain/specialized-job-duty.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import { extractJobDescriptionEvidence } from "@jobs/domain/job-description-evidence.js";
@@ -134,6 +134,7 @@ export async function computeRelevanceScore(
   roleSimilarityThreshold: number,
 ): Promise<number> {
   const family = cvContext.targetRole ? evidenceFamilyForTarget(cvContext.targetRole) : null;
+  if (family === "backend" && explicitlyExcludesBackendWork(job.description)) return 0;
   const descriptionEvidence = extractJobDescriptionEvidence(job.description, family ?? undefined);
   if (descriptionEvidence.length === 0) {
     return 0;
@@ -155,19 +156,19 @@ export async function computeRelevanceScore(
     const roleEvidence = relevantEvidence.filter(({ text }) => text && matchesRoleEvidence(targetRole, techStack, text));
     const involvesRecruitment = isRecruitmentRole(job.title) ||
       relevantEvidence.some(({ text }, index) => text !== descriptionEvidence[index]?.text);
-    if (!targetsRecruitment && involvesRecruitment && !roleEvidence.some(({ kind }) => kind === "duty")) {
-      return 0;
-    }
-
     const specialtyDuty = family !== null && relevantEvidence.some(({ kind, text }) =>
       kind === "duty" && hasSpecializedDuty(text, family)
     );
+    if (!targetsRecruitment && involvesRecruitment && !specialtyDuty && !roleEvidence.some(({ kind }) => kind === "duty")) {
+      return 0;
+    }
     const groundedAdjacentDuty = stackOverlap > 0 && roleEvidence.some(({ kind, text }) =>
       kind === "duty" && positiveDutySpans(text).some(span => matchesRoleEvidence(targetRole, techStack, span))
     );
     // These role families have dedicated mission checks: a job title that
     // merely repeats them must not admit payroll, video or sales duties.
-    if (family !== null && !specialtyDuty && !groundedAdjacentDuty) return 0;
+    if (family === "backend" && !specialtyDuty) return 0;
+    if (family !== null && family !== "backend" && !specialtyDuty && !groundedAdjacentDuty) return 0;
 
     const titleMatch = await classifyTitleMatch(targetRole, job.title, embeddingProvider, roleSimilarityThreshold);
     if (titleMatch === "strong") {
