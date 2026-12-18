@@ -63,6 +63,21 @@ const scoreResultPayload = [
 ];
 
 describe("OpenRouterScoringProviderAdapter", () => {
+  it.each(["headers", "body"])("aborts stalled %s before the recovery probe lease can expire", async (phase) => {
+    jest.useFakeTimers();
+    try {
+      const stalled = new Promise<never>(() => {});
+      const fetcher = jest.fn(async (_url: string, _init: RequestInit) =>
+        phase === "headers" ? stalled : { ok: true, status: 200, json: () => stalled });
+      const score = buildAdapter(fetcher).scoreBatch("Fictional CV", [job("job-1")]);
+      let outcome: unknown;
+      void score.catch((error: unknown) => { outcome = error; });
+      await jest.advanceTimersByTimeAsync(100_000);
+      expect(outcome).toEqual(new Error("OpenRouter scoring request timed out"));
+      expect(fetcher.mock.calls[0]?.[1].signal?.aborted).toBe(true);
+    } finally { jest.useRealTimers(); }
+  });
+
   it("sends the CV once and every job in the batch in a single request", async () => {
     const fetcher = jest.fn().mockResolvedValue(
       chatCompletionResponse(JSON.stringify(scoreResultPayload)),

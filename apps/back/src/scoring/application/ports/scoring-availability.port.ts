@@ -13,6 +13,6 @@ export type ScoringCallDecision =
 
 export interface ScoringCapacityPort extends ScoringAvailabilityReader {
   acquire(input: { readonly requestId: string; readonly hasOffers: boolean }): Promise<ScoringCallDecision>;
-  overload(retryAfter: string | null): Promise<boolean>;
+  overload(retryAfter: string | null, probeId?: string): Promise<boolean>;
   finishProbe(probeId: string, validScores: number): Promise<boolean>;
 }

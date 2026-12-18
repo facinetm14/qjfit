@@ -117,3 +117,77 @@ it("honors an explicit personal ceiling rather than failing open during Redis do
   expect((await capacity.acquire({ requestId: "request", hasOffers: true })).allowed).toBe(false);
   await expect(capacity.inspect()).resolves.toMatchObject({ status: "capacity-unavailable" });
 });
+
+it("never writes a late admission after a stalled Redis read and restores admission on recovery", async () => {
+  jest.useFakeTimers();
+  try {
+    let release!: (raw: string | null) => void;
+    const redis = {
+      get: jest.fn(() => new Promise<string | null>((resolve) => { release = resolve; })),
+      eval: jest.fn(async () => 1),
+    };
+    const capacity = new RedisScoringCapacityAdapter(redis, publicMode, "admission", () => start);
+    let expired: unknown;
+    void capacity.acquire({ requestId: "first", hasOffers: true }).then((result) => { expired = result; });
+    await jest.advanceTimersByTimeAsync(2_000);
+    expect(expired).toEqual({ allowed: false, availability: { status: "capacity-unavailable", retryAt: start + 60_000 } });
+    release(null);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(redis.eval).not.toHaveBeenCalled();
+    redis.get.mockResolvedValue(null);
+    expect(await capacity.acquire({ requestId: "next", hasOffers: true })).toEqual({ allowed: true });
+    expect(redis.eval).toHaveBeenCalledTimes(1);
+  } finally { jest.useRealTimers(); }
+});
+
+it("does not finalize an expired probe even before a new visitor replaces it", async () => {
+  const cutoff = start + 120_000;
+  const redis = {
+    get: jest.fn(async () => JSON.stringify({
+      revision: 1, state: { dayKey: "2026-12-18", calls: 1, circuit: { state: "probing", id: "old", expiresAt: cutoff } },
+    })),
+    eval: jest.fn(async () => 1),
+  };
+  const capacity = new RedisScoringCapacityAdapter(redis, publicMode, "probe", () => cutoff + 1);
+  expect(await capacity.finishProbe("old", 1)).toBe(false);
+  expect(redis.eval).not.toHaveBeenCalled();
+});
+
+it("never opens the circuit on a 503 from an obsolete probe", async () => {
+  const cutoff = start + 120_000;
+  const redis = {
+    get: jest.fn(async () => JSON.stringify({
+      revision: 1, state: { dayKey: "2026-12-18", calls: 1, circuit: { state: "probing", id: "new", expiresAt: cutoff } },
+    })),
+    eval: jest.fn(async () => 1),
+  };
+  const capacity = new RedisScoringCapacityAdapter(redis, publicMode, "probe", () => start);
+  expect(await capacity.overload("600", "old")).toBe(false);
+  expect(redis.eval).not.toHaveBeenCalled();
+  expect(await capacity.overload("30", "new")).toBe(true);
+});
+
+it("rejects a CAS that arrives at Redis after its client-side deadline", async () => {
+  const key = `test:scoring-capacity:${randomUUID()}`;
+  const redis = new Redis(redisUrl);
+  const clients = {
+    get: redis.get.bind(redis),
+    eval: (async (...args: Parameters<typeof redis.eval>) => {
+      await new Promise((resolve) => setTimeout(resolve, 1_600));
+      return redis.eval(...args);
+    }) as typeof redis.eval,
+  };
+  try {
+    let finish!: () => void;
+    const finished = new Promise<void>((resolve) => { finish = resolve; });
+    const slow = new RedisScoringCapacityAdapter({
+      ...clients,
+      eval: ((...args: Parameters<typeof redis.eval>) => clients.eval(...args).finally(finish)) as typeof redis.eval,
+    }, publicMode, key, () => start);
+    expect((await slow.acquire({ requestId: "uncertain", hasOffers: true })).allowed).toBe(false);
+    await finished;
+    expect(await redis.get(key)).toBeNull();
+    const healthy = new RedisScoringCapacityAdapter(redis, publicMode, key, () => start);
+    expect((await healthy.acquire({ requestId: "confirmed", hasOffers: true })).allowed).toBe(true);
+  } finally { await redis.del(key); await redis.quit(); }
+});

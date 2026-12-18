@@ -87,7 +87,7 @@ function makeCapacity(decide: () => ScoringCallDecision) {
     inspect: async () => ({ status: "available" as const }),
     acquire: jest.fn(async (_input: Parameters<ScoringCapacityPort["acquire"]>[0]) => decide()),
     overload: jest.fn(async (_retryAfter: string | null) => true),
-    finishProbe: jest.fn(async (_id: string, _validScores: number) => true),
+    finishProbe: jest.fn(async (_id: string, _validScores: number): Promise<boolean> => true),
   } satisfies ScoringCapacityPort;
 }
 
@@ -124,6 +124,17 @@ describe("ScoreMatchCandidatesUseCase", () => {
     });
     expect(provider.scoreBatch).toHaveBeenCalledTimes(1);
     expect(response).toMatchObject({ capacityBlocked: true, report: { eligible: 2, sent: 1, evaluated: 1 } });
+  });
+
+  it("drops stale probe scores instead of publishing them in a visitor ranking", async () => {
+    const capacity = makeCapacity(() => ({ allowed: true, probeId: "obsolete-probe" }));
+    capacity.finishProbe.mockResolvedValue(false);
+    const provider = { scoreBatch: jest.fn(async () => [buildScoreResult("job-1")]) };
+    const scorer = new ScoreMatchCandidatesUseCase(
+      provider, embeddingProvider, new FakeLogger(), { ...SINGLE_BATCH_OPTIONS, enforceCapacity: true }, capacity,
+    );
+    const result = await scorer.execute({ cvContext: buildCvContext(), cvMarkdown: "CV fictif TypeScript", jobs: [buildJob()], now });
+    expect(result).toMatchObject({ results: [], report: { eligible: 1, sent: 1, evaluated: 0 } });
   });
 
   it.each([true, false])("finishes a probe with only real accepted results (with a matching result: %s)", async (valid) => {

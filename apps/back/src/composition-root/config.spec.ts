@@ -1,4 +1,4 @@
-import { loadConfig, resolveScoringCapacitySettings } from './config';
+import { loadConfig, scoringCapacityIsEnforced, scoringIpQuotaIsEnabled, resolveScoringCapacitySettings } from './config';
 
 describe('loadConfig', () => {
   it('throws when required variables are missing', () => {
@@ -269,6 +269,19 @@ describe('scoring capacity preflight configuration', () => {
     expect(resolveScoringCapacitySettings(config)).toEqual({
       dailyCalls: null, reserveUntilAfternoon: false, ipQuotaEnabled: false, publicZeroBudget: false,
     });
+  });
+
+  it('keeps unspecified production legacy but makes self-host policy and quota truly opt-in', () => {
+    const legacy = loadConfig({ ...validEnv, NODE_ENV: 'production' });
+    expect(scoringCapacityIsEnforced(legacy)).toBe(false);
+    expect(scoringIpQuotaIsEnabled(legacy)).toBe(true);
+    const personal = loadConfig({ ...validEnv, SCORING_CAPACITY_MODE: 'self-hosted' });
+    expect(scoringIpQuotaIsEnabled(personal)).toBe(false);
+    const configured = loadConfig({
+      ...validEnv, SCORING_CAPACITY_DAILY_CALLS: '12', SCORING_CAPACITY_AFTERNOON_RESERVE: 'true',
+    });
+    expect(scoringCapacityIsEnforced(configured)).toBe(true);
+    expect(resolveScoringCapacitySettings(configured).reserveUntilAfternoon).toBe(true);
   });
 
   it('requires a pinned free model at the official endpoint when public mode is explicit', () => {

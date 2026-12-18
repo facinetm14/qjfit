@@ -14,6 +14,7 @@ import type { CapacityAvailability, ScoringCallDecision, ScoringCapacityPort } f
 
 const MAX_CAS_ATTEMPTS = 16;
 const INSPECTION_TIMEOUT_MS = 1_500;
+const TRANSACTION_TIMEOUT_MS = 1_500;
 const LAST_VALID_DATE_MS = 8_640_000_000_000_000;
 
 function validInstant(value: number): boolean {
@@ -24,6 +25,9 @@ const OUTAGE_RETRY_MS = 60_000;
 // A GET/CAS retry avoids WATCH state on a shared Redis connection. Exact
 // comparison of the revisioned envelope prevents an ABA race after a reset.
 const compareAndSwap = `
+  local serverTime = redis.call('TIME')
+  local now = tonumber(serverTime[1]) * 1000 + math.floor(tonumber(serverTime[2]) / 1000)
+  if now >= tonumber(ARGV[4]) then return 2 end
   local current = redis.call('GET', KEYS[1])
   if ARGV[1] == 'missing' then
     if current then return 0 end
@@ -35,6 +39,10 @@ const compareAndSwap = `
 `;
 
 type RedisCommands = Pick<Redis, "get" | "eval">;
+
+function liveProbe(state: ScoringCapacityState | null, probeId: string, now: number): boolean {
+  return state?.circuit?.state === "probing" && state.circuit.id === probeId && state.circuit.expiresAt > now;
+}
 
 interface StoredCapacity {
   readonly revision: number;
@@ -128,12 +136,16 @@ export class RedisScoringCapacityAdapter implements ScoringCapacityPort {
     }
   }
 
-  async overload(retryAfter: string | null): Promise<boolean> {
+  async overload(retryAfter: string | null, probeId?: string): Promise<boolean> {
     try {
-      return await this.transact((current, now) => ({
-        next: recordProviderOverload(current, retryAfter, now),
-        result: true,
-      }));
+      return await this.transact((current, now) => {
+        const circuit = current?.circuit;
+        if (probeId !== undefined && (!circuit || circuit.state !== "probing" || !liveProbe(current, probeId, now))) {
+          return { result: false };
+        }
+        const validForMs = probeId !== undefined && circuit?.state === "probing" ? circuit.expiresAt - now : undefined;
+        return { next: recordProviderOverload(current, retryAfter, now), result: true, validForMs };
+      });
     } catch {
       return false;
     }
@@ -142,12 +154,13 @@ export class RedisScoringCapacityAdapter implements ScoringCapacityPort {
   async finishProbe(probeId: string, validScores: number): Promise<boolean> {
     try {
       return await this.transact((current, now) => {
-        if (current?.circuit?.state !== "probing" || current.circuit.id !== probeId) {
+        if (!current || current.circuit?.state !== "probing" || !liveProbe(current, probeId, now)) {
           return { result: false };
         }
         return {
           next: recordProbeResult(current, { now, probeId, validScores }),
           result: true,
+          validForMs: current.circuit.expiresAt - now,
         };
       });
     } catch {
@@ -170,17 +183,44 @@ export class RedisScoringCapacityAdapter implements ScoringCapacityPort {
     transition: (current: ScoringCapacityState | null, now: number) => {
       readonly next?: ScoringCapacityState;
       readonly result: T;
+      readonly validForMs?: number;
     },
   ): Promise<T> {
-    for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt += 1) {
+    const deadline = Date.now() + TRANSACTION_TIMEOUT_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("Scoring capacity transaction timed out")), TRANSACTION_TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([timeout, this.transactWithin(deadline, transition)]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async transactWithin<T>(
+    deadline: number,
+    transition: (current: ScoringCapacityState | null, now: number) => {
+      readonly next?: ScoringCapacityState;
+      readonly result: T;
+      readonly validForMs?: number;
+    },
+  ): Promise<T> {
+    for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS && Date.now() < deadline; attempt += 1) {
       const raw = await this.redis.get(this.key);
+      if (Date.now() >= deadline) break;
       const current = readState(raw);
-      const { next, result } = transition(current?.state ?? null, this.now());
+      const { next, result, validForMs } = transition(current?.state ?? null, this.now());
       if (next === undefined) return result;
+      const writeDeadline = validForMs === undefined ? deadline : Math.min(deadline, Date.now() + validForMs);
       const updated = JSON.stringify({ revision: (current?.revision ?? 0) + 1, state: next });
+      // Redis checks its own clock against the command deadline, so an offline
+      // queued EVAL cannot debit later. An ACK lost after a timely write can
+      // conservatively consume one slot, but no provider call uses that slot.
       const written = await this.redis.eval(
-        compareAndSwap, 1, this.key, raw === null ? "missing" : "present", raw ?? "", updated,
+        compareAndSwap, 1, this.key, raw === null ? "missing" : "present", raw ?? "", updated, String(writeDeadline),
       );
+      if (Date.now() >= writeDeadline || written === 2) break;
       if (written === 1) return result;
       if (written !== 0) throw new Error("Invalid scoring capacity CAS response");
     }

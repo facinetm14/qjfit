@@ -108,7 +108,8 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
           return { scores, ...(probeId ? { probeId } : {}) };
         } catch (error) {
           if (capacity && error instanceof ScoringProviderOverloadedError) {
-            await capacity.overload(error.retryAfter).catch(() => false);
+            await (probeId ? capacity.overload(error.retryAfter, probeId)
+              : capacity.overload(error.retryAfter)).catch(() => false);
           } else if (capacity && probeId) {
             await capacity.finishProbe(probeId, 0).catch(() => false);
           }
@@ -131,7 +132,7 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
       }
 
       const jobsById = new Map(entry.item.map((job) => [job.id, job]));
-      const sizeBeforeBatch = scoredJobs.size;
+      const accepted = new Map<string, NonNullable<ReturnType<typeof parseScoreResult>>>();
       for (const rawResult of entry.result.value.scores) {
         const scoreResult = parseScoreResult(rawResult);
         if (!scoreResult) {
@@ -151,8 +152,16 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
           continue;
         }
 
-        if (scoredJobs.has(job.id)) continue;
+        if (!scoredJobs.has(job.id) && !accepted.has(job.id)) accepted.set(job.id, scoreResult);
+      }
 
+      if (capacity && entry.result.value.probeId) {
+        const acceptedProbe = await capacity.finishProbe(entry.result.value.probeId, accepted.size).catch(() => false);
+        if (!acceptedProbe) continue;
+      }
+
+      for (const [jobId, scoreResult] of accepted) {
+        const job = jobsById.get(jobId)!;
         const skillEvidence = scoreResult.skillEvidence?.filter((evidence) =>
           hasVerifiedSkillMention(input.cvMarkdown, evidence),
         );
@@ -204,9 +213,6 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
         if (skillEvidence?.length) {
           skillEvidenceByJob.set(job.id, skillEvidence);
         }
-      }
-      if (capacity && entry.result.value.probeId) {
-        await capacity.finishProbe(entry.result.value.probeId, scoredJobs.size - sizeBeforeBatch).catch(() => false);
       }
     }
 

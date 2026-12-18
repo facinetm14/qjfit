@@ -33,8 +33,7 @@ function buildConfig(): AppConfig {
     ROLE_SIMILARITY_THRESHOLD: 0.25,
     SCORING_BATCH_SIZE: 50,
     SCORING_SINGLE_BATCH: false,
-    SCORING_CAPACITY_MODE: "self-hosted",
-    SCORING_CAPACITY_RUNTIME_ENABLED: false,
+    SCORING_CAPACITY_MODE: "legacy",
     SCORING_CAPACITY_AFTERNOON_RESERVE: false,
     SCORING_CAPACITY_IP_QUOTA: false,
     OPENROUTER_API_KEY: "test-key",
@@ -128,10 +127,10 @@ describe("buildContainer", () => {
   it("keeps the existing quota unless self-hosted runtime is explicitly selected", async () => {
     const legacy = buildContainer(buildConfig(), buildLogger());
     const unlimited = buildContainer({
-      ...buildConfig(), SCORING_CAPACITY_RUNTIME_ENABLED: true,
+      ...buildConfig(), SCORING_CAPACITY_MODE: "self-hosted",
     }, buildLogger());
     const activeQuota = buildContainer({
-      ...buildConfig(), SCORING_CAPACITY_RUNTIME_ENABLED: true, SCORING_CAPACITY_IP_QUOTA: true,
+      ...buildConfig(), SCORING_CAPACITY_MODE: "self-hosted", SCORING_CAPACITY_IP_QUOTA: true,
     }, buildLogger());
     const limiter = unlimited.get<RateLimiterPort>(TYPES.RateLimiter);
     expect(legacy.get<RateLimiterPort>(TYPES.RateLimiter).constructor).toBe(activeQuota.get<RateLimiterPort>(TYPES.RateLimiter).constructor);

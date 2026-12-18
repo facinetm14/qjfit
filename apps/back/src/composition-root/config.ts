@@ -48,9 +48,8 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((value) => value === "true"),
-  // No implicit switch to public mode, including on an existing VPS.
-  SCORING_CAPACITY_MODE: z.enum(["public", "self-hosted"]).default("self-hosted"),
-  SCORING_CAPACITY_RUNTIME_ENABLED: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
+  // No implicit switch to public or personal scoring on an existing VPS.
+  SCORING_CAPACITY_MODE: z.enum(["legacy", "public", "self-hosted"]).default("legacy"),
   SCORING_CAPACITY_DAILY_CALLS: z.preprocess(
     (value) => typeof value === "string" && value.trim() === "" ? undefined : value,
     z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
@@ -69,7 +68,9 @@ const envSchema = z.object({
 export type AppConfig = Readonly<z.infer<typeof envSchema>>;
 
 export function scoringCapacityIsEnforced(config: AppConfig): boolean {
-  return config.SCORING_CAPACITY_MODE === "public" || config.SCORING_CAPACITY_RUNTIME_ENABLED;
+  return config.SCORING_CAPACITY_MODE !== "legacy" ||
+    config.SCORING_CAPACITY_DAILY_CALLS !== undefined || config.SCORING_CAPACITY_AFTERNOON_RESERVE ||
+    config.SCORING_CAPACITY_IP_QUOTA;
 }
 
 export function scoringIpQuotaIsEnabled(config: AppConfig): boolean {
@@ -77,7 +78,7 @@ export function scoringIpQuotaIsEnabled(config: AppConfig): boolean {
 }
 
 export function resolveScoringCapacitySettings(config: AppConfig) {
-  const mode = config.SCORING_CAPACITY_MODE;
+  const mode = config.SCORING_CAPACITY_MODE === "public" ? "public" : "self-hosted";
   if (mode === "public" && config.OPENROUTER_BASE_URL.replace(/\/+$/, "") !== "https://openrouter.ai/api/v1") {
     throw new Error("Invalid environment configuration: OPENROUTER_BASE_URL requires official HTTPS OpenRouter in public mode");
   }
