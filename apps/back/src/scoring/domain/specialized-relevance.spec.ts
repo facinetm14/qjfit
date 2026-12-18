@@ -53,6 +53,8 @@ describe("mission-based data engineering and product design relevance", () => {
       "Concevoir des prototypes de pièces mécaniques sur imprimante 3D."],
     ["Data Engineer", "Ingénieur commercial",
       "Construire des pipelines de prospection commerciale en Python pour le CRM."],
+    ["Data Engineer", "DevOps Engineer",
+      "Construire des pipelines CI/CD pour les applications Python."],
     ["Product Designer", "Technicien bureau d’études",
       "Concevoir des prototypes de pièces mécaniques avec une application de CAO."],
     ["Product Designer", "Concepteur protection industrielle",

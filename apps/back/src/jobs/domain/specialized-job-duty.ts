@@ -6,14 +6,14 @@ const PRODUCT_DESIGN_TARGET = /\b(?:product designer|product design|designer pro
 const DATA_ACTION =
   /^(?:vous (?:allez |devrez )?|you (?:will|must) )?(?:construire|concevoir|creer|developper|orchestrer|ingerer|transformer|optimiser|maintenir|introduire|fiabiliser|integrer|automatiser|normaliser|charger|modeliser|implementer|build|design|develop|ingest|orchestrate|transform|optimi[sz]e|maintain|implement)\b/u;
 const DATA_OBJECT =
-  /\b(?:traitements? d ingestion|ingestions? des? donnees|entrepots? (?:de |des?)?donnees|data warehouses?|model(?:es|s)? (?:de donnees|sql)|workflows? airflow|transformations? (?:sql|dbt)|sql transformations?|traitements?(?: [a-z]+){0,4} bigquery|imports? python|tests?(?: [a-z]+){0,3} dbt|flux etl|etl flows?|orchestration etl|data ingestion)\b/gu;
+  /\b(?:traitements? d ingestion|ingestions? des? donnees|entrepots? (?:de |des?)?donnees|data warehouses?|model(?:es|s)? (?:de donnees|sql)|workflows? airflow|transformations? (?:sql|dbt)|sql transformations?|traitements?(?: [a-z]+){0,4} bigquery|tests?(?: [a-z]+){0,3} dbt|flux etl|etl flows?|orchestration etl|data ingestion)\b/gu;
 
 const DESIGN_ACTION =
   /^(?:vous (?:allez |devrez )?|you (?:will|must) )?(?:conduire|mener|concevoir|refondre|prototyper|tester|iterer|enrichir|observer|ameliorer|identifier|documenter|interroger|auditer|cartographier|valider|conduct|design|prototype|test|review|improve|document|interview|audit|map)\b/u;
 const DESIGN_OBJECT =
   /\b(?:recherche utilisateurs?|entretiens? utilisateurs?|tests? d utilisabilite|tests? utilisateurs?|design systems?|systemes? de design|user research|user interviews?|usability tests?|prototyper(?: [a-z]+){0,5} figma|parcours(?: [a-z]+){0,4} (?:saas|utilisateurs?)|navigation clavier|keyboard navigation|observer des utilisateurs?)\b/gu;
 const PIPELINE = /\bpipelines?\b/u;
-const PIPELINE_DATA_CONTEXT = /\b(?:python|airflow|dbt|bigquery|etl|(?:de |d )?(?:ingestion|collecte|donnees))\b/u;
+const PIPELINE_DATA_CONTEXT = /\b(?:airflow|dbt|bigquery|etl|(?:de |d )?(?:ingestion|collecte|donnees))\b/u;
 const PIPELINE_SALES_CONTEXT = /\b(?:prospection|prospects?|lead generation|sales funnel|pipeline commercial|commerciale|crm|vente)\b/u;
 const GENERIC_DESIGN_OBJECT = /\b(?:prototypes?|ecrans?|maquett(?:e|es|age))\b/u;
 const DESIGN_DIGITAL_CONTEXT = /\b(?:figma|interfaces?|parcours|usabilite|utilisateurs?|ux|ui|applications? (?:web|mobile)|produits? numeriques?)\b/u;
