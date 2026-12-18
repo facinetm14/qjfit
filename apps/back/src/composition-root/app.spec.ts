@@ -343,7 +343,8 @@ describe("createApp", () => {
     maybeIt("uses multipart search preferences before scoring and returns the qualifying offer", async () => {
       const current = new Date(Date.now() - 3_600_000);
       const jobs = [
-        buildJob({ id: "qualified", publishedAt: current, salaryMax: 45000 }),
+        buildJob({ id: "qualified", location: "59 - LILLE", description: "Télétravail intégral depuis toute la France.", publishedAt: current, salaryMax: 45000 }),
+        buildJob({ id: "excluded-residence", location: "69 - LYON", description: "Télétravail intégral réservé aux résidents de Bretagne.", publishedAt: current, salaryMax: 47000 }),
         buildJob({ id: "unknown-publication", publishedAt: null, salaryMax: 47000 }),
         buildJob({ id: "lower-salary", publishedAt: current, salaryMax: 44000 }),
         buildJob({ id: "hybrid", publishedAt: current, salaryMax: 47000, remotePolicy: "Hybrid" }),
@@ -356,16 +357,13 @@ describe("createApp", () => {
         .field("publishedWithinHours", "48")
         .field("remotePolicy", "Full")
         .field("minimumSalary", "45000")
-        .attach("cv", Buffer.from("%PDF-1.4 fake cv"), {
-          filename: "cv.pdf",
-          contentType: "application/pdf",
-        });
+        .field("cvMarkdown", "# Backend Developer\n\nLyon, CDI");
 
       expect(submitted.status).toBe(202);
       await flushMicrotasks();
 
       expect(scoreMatchCandidates.calls[0]).toMatchObject({
-        cvContext: { targetRole: "Data Engineer", salaryFloor: 45000 },
+        cvContext: { targetRole: "Data Engineer", salaryFloor: 45000, location: null },
         preferences: { targetRole: "Data Engineer", minimumSalary: 45000 },
         jobs: [{ id: "qualified" }],
       });

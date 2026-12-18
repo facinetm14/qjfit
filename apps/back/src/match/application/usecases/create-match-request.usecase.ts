@@ -147,7 +147,18 @@ export class CreateMatchRequestUseCase {
         },
       });
       const jobs = await this.jobsRepository.findMany();
-      scoring = await this.scoreMatchCandidatesUseCase.execute({ cvContext, cvMarkdown, jobs: jobs.filter((job) => matchesSearchCriteria(job, criteria, now)), now, ...(criteria.targetRole || criteria.minimumSalary !== undefined ? { preferences: { targetRole: criteria.targetRole, minimumSalary: criteria.minimumSalary } } : {}) });
+      const eligible = jobs.filter((job) => matchesSearchCriteria(job, criteria, now, cvContext.location));
+      // Explicit full remote uses the advertised residence rule above rather
+      // than the downstream geographic gate on the offer's office address.
+      scoring = await this.scoreMatchCandidatesUseCase.execute({
+        cvContext: { ...cvContext, location: scopedLocation },
+        cvMarkdown,
+        jobs: eligible,
+        now,
+        ...(criteria.targetRole || criteria.minimumSalary !== undefined
+          ? { preferences: { targetRole: criteria.targetRole, minimumSalary: criteria.minimumSalary } }
+          : {}),
+      });
     } catch (error) {
       const remaining = await this.refundAttempt(ticketId, refund);
       await this.matchTicketStore.markFailed(ticketId, toErrorMessage(error), remaining);

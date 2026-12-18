@@ -1,5 +1,5 @@
 import type { ContractType } from "@shared/domain/contract-type.js";
-import { FRENCH_REGIONS } from "@shared/domain/french-region.js";
+import { FRENCH_CITY_REGIONS, FRENCH_REGIONS } from "@shared/domain/french-region.js";
 import type { CvContext, CvSeniorityRange } from "./cv-context.entity.js";
 
 // Deterministic, keyword/regex-based heuristics — a cheap best-effort
@@ -127,17 +127,7 @@ const TITLE_PHRASE_PATTERN = new RegExp(
 // precise than a region-wide preference, and city-level gating is already a
 // subset of region-level resolution (same department -> same region).
 const LOCATION_KEYWORDS = [
-  "Paris",
-  "Lyon",
-  "Marseille",
-  "Toulouse",
-  "Bordeaux",
-  "Lille",
-  "Nantes",
-  "Nice",
-  "Strasbourg",
-  "Rennes",
-  "Montpellier",
+  ...Object.keys(FRENCH_CITY_REGIONS),
   "Remote",
   "Télétravail",
   ...FRENCH_REGIONS,
