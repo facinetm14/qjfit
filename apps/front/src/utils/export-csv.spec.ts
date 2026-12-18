@@ -76,3 +76,13 @@ describe('jobsToCsv', () => {
     expect(csv.split('\r\n')).toHaveLength(1);
   });
 });
+
+it('marks a leading sign in a benign textual label as literal text', () => {
+  const csv = jobsToCsv([buildJob({ title: '+ Profil, « confirmé »' })]);
+  expect(csv).toContain('82,"\t+ Profil, « confirmé »",Acme');
+});
+
+it.each(['\t', '\r', '\n'])('removes a leading control from literal text (%j)', control => {
+  const csv = jobsToCsv([buildJob({ title: control + 'Profil confirmé' })]);
+  expect(csv).toContain('82,Profil confirmé,Acme');
+});

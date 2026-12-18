@@ -67,7 +67,7 @@ it('current results request status and display only the alternative source link'
     options: { configurable: true, get(this: TestNode) { return this.children.filter(node => node.tag === 'option'); } },
   });
   const root = new TestNode('#root');
-  const app = renderer.createApp(ResultsPanel, { jobs: [job], example: false });
+  const app = renderer.createApp(ResultsPanel, { jobs: [{ ...job, title: "+ Profil confirmé" }], example: false });
   try {
     app.mount(root);
     await vi.waitFor(() => expect(root.find(node => node.props.href === url)).toBeDefined());
@@ -78,6 +78,7 @@ it('current results request status and display only the alternative source link'
       'qjfit-matches.csv',
     );
     expect(download.mock.calls[0]?.[0]).not.toContain(ftUrl);
+    expect(download.mock.calls[0]?.[0]).toContain('88,"\t+ Profil confirmé",');
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher).toHaveBeenCalledWith('/api/jobs/availability', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ ids: ['public-1'] }),
