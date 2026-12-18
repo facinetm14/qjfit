@@ -53,6 +53,7 @@ export function createMatchFlow() {
   const reviewReplacement = ref(false);
   const previewError = ref<string | null>(null);
   const results = ref<readonly MatchedJob[]>([]);
+  const analysedAt = ref<string | null>(null);
   const report = ref<ApiScoringReport>();
   const attemptReturned = ref(false);
   const resetAt = ref<Date | null>(null);
@@ -248,6 +249,7 @@ export function createMatchFlow() {
         } else {
           const now = new Date();
           results.value = toMatchedJobs(ticket, now);
+          analysedAt.value = ticket.createdAt;
           report.value = ticket.report;
           panel.value = 'results';
         }
@@ -367,6 +369,7 @@ export function createMatchFlow() {
     panel.value = 'upload';
     selectFile(null);
     results.value = [];
+    analysedAt.value = null;
     report.value = undefined;
     attemptReturned.value = false;
     errorMessage.value = null;
@@ -389,6 +392,7 @@ export function createMatchFlow() {
     reviewReplacement,
     replaceFile,
     results,
+    analysedAt,
     report,
     attemptReturned,
     resetAt,

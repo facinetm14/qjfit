@@ -22,7 +22,7 @@
 import { onMounted, onUnmounted, ref } from 'vue';
 
 interface Props {
-  page: 'accueil' | 'exemple' | 'analysis';
+  page: 'accueil' | 'exemple' | 'analysis' | 'saved-ranking';
   analysisLink: string | null;
 }
 
