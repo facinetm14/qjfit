@@ -10,6 +10,7 @@ import type { ScoringAvailabilityReader } from '@scoring/application/ports/scori
 import { createScoringAvailabilityRouter, type ScoringAvailabilityPolicy } from '@scoring/infrastructure/adapters/input/rest/scoring-availability.controller.js';
 
 export interface AppDependencies {
+  readonly rankingRevision?: string;
   readonly scoringAvailability?: ScoringAvailabilityReader;
   readonly scoringAvailabilityPolicy?: ScoringAvailabilityPolicy;
   readonly createMatchRequestUseCase: CreateMatchRequestUseCase;

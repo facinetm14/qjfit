@@ -74,6 +74,38 @@ GET {{baseUrl}}/api/match/{{ticketId}}
 # A replay can return 202 with only ticketId; poll GET /api/match/:id, do not create a new upload.
 # Treat the identifier like a password while the ticket is valid. Do not copy it to logs or onboarding links.
 
+### Match - Discover whether a ranking can reuse evaluated versions
+# The revision is opaque and can be null (no pinned effective model).
+# No CV or identity is sent. Consultation does not consume quota or trigger collection.
+GET {{baseUrl}}/api/match/ranking-context
+
+### Match - Analyze only unseen versions of eligible offers
+# Text preview submission only. The visitor must choose this mode and have a
+# matching, nonexpired local ranking. Never send the local HMAC, device key or
+# saved ranking. Only send SHA-256 digests of JSON([public job ID, conditionsVersion]).
+# The ranking route may change after preview: then the request runs in full.
+# Missing/unknown conditionsVersions are not excluded. Publication still limits
+# eligibility before exclusions; remaining offers go through ordinary scoring.
+# Completed report: rankingRevision, analysisMode ("new-only" / "full"), alreadyEvaluated.
+# Bump the ranking contract version in bootstrap when scoring or CV rules change.
+# The browser requires a secure context with crypto.randomUUID for the existing idempotency
+# key. If SubtleCrypto is unavailable, the ranking can still run in full without reuse.
+# The incremented ledger can be saved only if the exact source snapshot is still active.
+# A concurrent write, erasure or reload without that in-memory identity requires a full run.
+# An unconfirmed POST with a stale source snapshot cannot be retried under the existing
+# idempotency key. No new request is sent until the visitor starts a full analysis.
+POST {{baseUrl}}/api/match
+Content-Type: application/json
+
+{
+  "cvMarkdown": "Backend Developer\nMobilité : Lyon",
+  "targetRole": "Backend Developer",
+  "incremental": {
+    "expectedRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "evaluatedOfferDigests": ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
+  }
+}
+
 ### Read-only scoring availability before CV upload (ticket #55)
 # 200 {status: available|reserved|daily-limit|suspended|checking, retryAt?: UTC ISO, probeAvailable?: boolean}
 # Includes enforced and ipQuotaEnabled in the running app; ignore non-enforced restrictions.

@@ -2,7 +2,7 @@ import { computed, ref } from 'vue';
 import type { MatchedJob } from '../types/job.js';
 import type { ApiMatchTicket, ApiScoringReport } from '../types/match-api.js';
 import type { SearchCriteria } from '../types/search-criteria.js';
-import { fetchCvPreview, fetchMatchTicket, submitCvMatch } from '../utils/match-api-client.js';
+import { fetchCvPreview, fetchMatchTicket, fetchRankingRevision, submitCvMatch } from '../utils/match-api-client.js';
 import { toMatchedJobs } from '../utils/map-scored-job.js';
 import { asSourceRanges, visibleSections } from '../utils/cv-preview.js';
 import type { HiddenPassage, TextRange } from '../utils/cv-preview.js';
@@ -10,6 +10,32 @@ import { CV_MAX_FILE_SIZE_BYTES, validateCvFile } from '../utils/validate-cv-fil
 import { createCvSelection } from '../utils/cv-selection.js';
 import { isMatchReceiptFresh, readMatchReceipt, writeMatchReceipt } from '../utils/match-receipt.js';
 import type { MatchReceipt } from '../utils/match-receipt.js';
+
+import { confirmRankingContext, incrementalSubmission, makeRankingContext } from '../utils/incremental-match.js';
+import type { IncrementalSubmission, RankingContext } from '../utils/incremental-match.js';
+import { rankingSnapshotIdentity, type SavedRanking } from '../utils/saved-ranking.js';
+
+interface RankingOptions {
+  readonly requestedNewOnly: boolean;
+  readonly readSaved: () => SavedRanking | null;
+}
+
+interface AnalysisRankingContext {
+  readonly context: RankingContext;
+  readonly reusedDeviceKey: boolean;
+  readonly sourceSnapshot: string | null;
+}
+
+interface MatchDraft {
+  readonly cv: File | string;
+  readonly criteria?: SearchCriteria;
+  readonly requestId: string;
+  readonly startedAt: number;
+  readonly incremental?: IncrementalSubmission;
+  readonly readSaved?: () => SavedRanking | null;
+  readonly ranking?: AnalysisRankingContext;
+  readonly requestedNewOnly?: boolean;
+}
 
 export type FlowPanel = 'upload' | 'scanning' | 'results' | 'limited' | 'error';
 
@@ -49,20 +75,24 @@ export function createMatchFlow() {
   });
   const isPreparingPreview = ref(false);
   const isReplacingCv = ref(false);
-  const isPreviewLoading = computed(() => isPreparingPreview.value || isReplacingCv.value);
+  const isPreparingSubmission = ref(false);
+  const isPreviewLoading = computed(() => isPreparingPreview.value || isReplacingCv.value || isPreparingSubmission.value);
   const replacementError = ref<string | null>(null);
   const reviewReplacement = ref(false);
   const previewError = ref<string | null>(null);
   const results = ref<readonly MatchedJob[]>([]);
   const analysedAt = ref<string | null>(null);
   const report = ref<ApiScoringReport>();
+  const rankingContext = ref<AnalysisRankingContext>();
+  const incrementalFallback = ref(false);
+  let submissionPreparation = 0;
   const attemptReturned = ref(false);
   const resetAt = ref<Date | null>(null);
   const errorMessage = ref<string | null>(null);
   const slowAnalysis = ref(false);
   const canRetry = ref(false);
   let generation = 0;
-  let retrySubmission: { requestId: string; startedAt: number; cv: File | string; criteria?: SearchCriteria } | null = null;
+  let retrySubmission: MatchDraft | null = null;
 
   let previewLoad: ReturnType<typeof fetchCvPreview> | null = null;
   let previewController: AbortController | null = null;
@@ -228,7 +258,7 @@ export function createMatchFlow() {
     panel.value = 'error';
   }
 
-  async function pollTicket(receipt: MatchReceipt, active: number): Promise<void> {
+  async function pollTicket(receipt: MatchReceipt, active: number, draft?: MatchDraft): Promise<void> {
     while (active === generation) {
       slowAnalysis.value = Date.now() - receipt.startedAt >= SLOW_ANALYSIS_MS;
       const response = await fetchMatchTicket(receipt.id).catch(() => ({ kind: 'error' as const }));
@@ -250,10 +280,16 @@ export function createMatchFlow() {
           writeMatchReceipt(null);
           showFailure(ticket.error);
         } else {
+          const initial = draft?.ranking;
+          const confirmed = initial && globalThis.crypto?.subtle
+            ? await confirmRankingContext(crypto.subtle, initial.context, ticket.report?.rankingRevision) : undefined;
+          if (active !== generation) return;
           const now = new Date();
           results.value = toMatchedJobs(ticket, now);
           analysedAt.value = ticket.createdAt;
           report.value = ticket.report;
+          rankingContext.value = initial && confirmed ? { ...initial, context: confirmed } : undefined;
+          incrementalFallback.value = draft?.requestedNewOnly === true && ticket.report?.analysisMode !== 'new-only';
           panel.value = 'results';
         }
         return;
@@ -269,7 +305,9 @@ export function createMatchFlow() {
       if (active === generation) slowAnalysis.value = true;
     }, Math.max(0, SLOW_ANALYSIS_MS - (Date.now() - draft.startedAt)));
     try {
-      const submission = await submitCvMatch(draft.cv, draft.criteria, draft.requestId)
+      const submission = await (draft.incremental
+        ? submitCvMatch(draft.cv, draft.criteria, draft.requestId, draft.incremental)
+        : submitCvMatch(draft.cv, draft.criteria, draft.requestId))
         .catch(() => ({ kind: 'unconfirmed' as const }));
       if (active !== generation) return;
 
@@ -308,13 +346,13 @@ export function createMatchFlow() {
 
       const accepted = { id: submission.response.ticketId, startedAt: draft.startedAt };
       writeMatchReceipt(accepted);
-      await pollTicket(accepted, active);
+      await pollTicket(accepted, active, draft);
     } finally {
       clearTimeout(slowTimer);
     }
   }
 
-  async function runCheck(criteria?: SearchCriteria) {
+  async function runCheck(criteria?: SearchCriteria, rankingOptions?: RankingOptions) {
     if (panel.value === 'scanning' || isPreviewLoading.value) return;
     const file = selectedFile.value;
     if (!file) return;
@@ -330,8 +368,38 @@ export function createMatchFlow() {
     const startedAt = Date.now();
     const cv = previewMarkdown.value ?? file;
     retrySubmission = null;
+    let ranking: AnalysisRankingContext | undefined;
+    let incremental: IncrementalSubmission | undefined;
+    const preparing = ++submissionPreparation;
+    if (globalThis.crypto?.subtle && rankingOptions && criteria?.targetRole && typeof cv === 'string') {
+      isPreparingSubmission.value = true;
+      const submittedRevision = cvRevision.value;
+      const saved = rankingOptions.readSaved();
+      try {
+        const revision = await fetchRankingRevision();
+        const context = await makeRankingContext(crypto, file, cv, criteria, revision, saved?.deviceKey);
+        // Keep A/B/C selection atomic: never submit an obsolete preview after awaiting hashing.
+        if (preparing !== submissionPreparation || cvRevision.value !== submittedRevision ||
+            selectedFile.value !== file || previewMarkdown.value !== cv || isReplacingCv.value) return;
+        const currentSaved = rankingOptions.readSaved();
+        if (context && (!saved?.deviceKey || saved.deviceKey === currentSaved?.deviceKey)) {
+          incremental = incrementalSubmission(rankingOptions.requestedNewOnly, currentSaved, context);
+          ranking = {
+            context, reusedDeviceKey: Boolean(saved?.deviceKey),
+            sourceSnapshot: incremental ? rankingSnapshotIdentity(currentSaved) : null,
+          };
+        }
+      } finally {
+        if (preparing === submissionPreparation) isPreparingSubmission.value = false;
+      }
+    }
     selectFile(null);
-    await sendMatch({ cv, requestId, startedAt, ...(criteria === undefined ? {} : { criteria }) });
+    await sendMatch({
+      cv, requestId, startedAt, ...(criteria === undefined ? {} : { criteria }),
+      ...(ranking ? { ranking } : {}),
+      ...(incremental && rankingOptions ? { incremental, readSaved: rankingOptions.readSaved } : {}),
+      ...(rankingOptions?.requestedNewOnly ? { requestedNewOnly: true } : {}),
+    });
   }
 
   async function resumeMatch(): Promise<boolean> {
@@ -352,6 +420,16 @@ export function createMatchFlow() {
       showFailure('La demande a expiré. Tu peux lancer une nouvelle analyse.');
       return;
     }
+    if (draft.incremental &&
+        (!draft.ranking?.sourceSnapshot ||
+          rankingSnapshotIdentity(draft.readSaved?.() ?? null) !== draft.ranking.sourceSnapshot)) {
+      // This id may have been accepted: do not rewrite its idempotent payload or
+      // automatically start a new one. Polling a known accepted ticket is separate.
+      retrySubmission = null;
+      canRetry.value = false;
+      showFailure('Le suivi sauvegardé a changé ou a été effacé. Relancez une analyse complète. Aucune nouvelle demande n’a été envoyée.');
+      return;
+    }
     await sendMatch(draft);
   }
 
@@ -365,6 +443,8 @@ export function createMatchFlow() {
 
   function reset() {
     generation += 1;
+    submissionPreparation += 1;
+    isPreparingSubmission.value = false;
     retrySubmission = null;
     writeMatchReceipt(null);
     slowAnalysis.value = false;
@@ -374,6 +454,8 @@ export function createMatchFlow() {
     results.value = [];
     analysedAt.value = null;
     report.value = undefined;
+    rankingContext.value = undefined;
+    incrementalFallback.value = false;
     attemptReturned.value = false;
     errorMessage.value = null;
   }
@@ -398,6 +480,8 @@ export function createMatchFlow() {
     results,
     analysedAt,
     report,
+    rankingContext,
+    incrementalFallback,
     attemptReturned,
     resetAt,
     errorMessage,

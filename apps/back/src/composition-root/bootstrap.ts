@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createApp } from "./app.js";
 import { scoringCapacityIsEnforced, scoringIpQuotaIsEnabled } from "./config.js";
 import {
@@ -23,7 +24,17 @@ export function bootstrap(deps: CreateSchedulerFromEnvDeps = {}): void {
   }
   const { config, logger, container } = boot;
 
+  // Bump this contract revision when the prompt, scoring, redaction or rules
+  // change. Router aliases that choose a different model per call cannot reuse scores.
+  const rankingRevision = ["openrouter/free", "openrouter/auto"].includes(config.OPENROUTER_MODEL)
+    ? undefined
+    : createHash("sha256").update(JSON.stringify([
+      "qjfit-ranking-contract-1", config.OPENROUTER_MODEL, config.OPENROUTER_BASE_URL,
+      config.SCORING_CANDIDATE_LIMIT, config.SCORING_DECAY_DAYS, config.ROLE_SIMILARITY_THRESHOLD,
+      config.SCORING_BATCH_SIZE, config.SCORING_SINGLE_BATCH,
+    ])).digest("hex");
   const app = createApp(logger, {
+    ...(rankingRevision ? { rankingRevision } : {}),
     scoringAvailability: container.get<ScoringAvailabilityReader>(TYPES.ScoringCapacity),
     scoringAvailabilityPolicy: {
       enforced: scoringCapacityIsEnforced(config),

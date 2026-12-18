@@ -44,7 +44,16 @@
       @edit="editPreviewText"
       @hide="hidePreviewPassage"
       @restore="restorePreviewPassage"
-    />
+    >
+      <template #analysis-mode>
+        <label v-if="canChooseNewOnly && previewMarkdown !== null" class="hint">
+          <input type="checkbox" name="newOnly" :checked="requestedNewOnly" :disabled="isPreviewLoading"
+            @change="changeAnalysisMode">
+          Analyser seulement les nouvelles offres
+          <small>Même CV, texte et critères de notation. La date de publication reste indépendante.</small>
+        </label>
+      </template>
+    </PreparationPanel>
 
     <ScanningPanel v-if="page === 'analysis' && panel === 'scanning'" :slow="slowAnalysis" />
     <ResultsPanel
@@ -56,6 +65,12 @@
       :quota="quota"
       :example="false"
     />
+    <p v-if="page === 'analysis' && panel === 'results' && incrementalFallback" class="inside hint" role="status">
+      Analyse complète : le contexte ne correspond plus au classement sauvegardé.
+    </p>
+    <p v-else-if="page === 'analysis' && panel === 'results' && report?.analysisMode === 'new-only'" class="inside hint" role="status">
+      Offres déjà notées et inchangées : {{ report.alreadyEvaluated ?? 0 }}.
+    </p>
     <aside v-if="page === 'analysis' && panel === 'results' && results.length && analysedAt" class="inside">
       <button class="secondary" type="button" @click="saveCurrentRanking">Garder cette analyse sur cet appareil</button>
       <p class="hint">Enregistre les offres et leurs notes pendant 30 jours, sans votre CV ni les justifications.</p>
@@ -95,16 +110,17 @@ import { useCountdown } from './composables/useCountdown.js';
 import { useScoringAvailability } from './composables/useScoringAvailability.js';
 import { useMatchFlow } from './composables/useMatchFlow.js';
 import { validateCvFile } from './utils/validate-cv-file.js';
+import { evaluatedOfferDigests } from './utils/incremental-match.js';
 import type { SearchCriteria } from './types/search-criteria.js';
 import {
-  forgetRanking, projectRankingOffers, readRanking, saveRanking, SAVED_RANKING_KEY, SAVED_RANKING_TTL_MS,
+  forgetRanking, projectRankingOffers, rankingSnapshotIdentity, readRanking, saveRanking, SAVED_RANKING_KEY, SAVED_RANKING_TTL_MS,
 } from './utils/saved-ranking.js';
 import type { SavedRanking } from './utils/saved-ranking.js';
 
 const {
   panel, selectedFile, cvRevision, isPreviewLoading, isReplacingCv, replacementError, reviewReplacement,
   previewMarkdown, previewError, hiddenPassages, detectedRole,
-  checksLeft, quotaKnown, resetAt, errorMessage, results, analysedAt, report, attemptReturned, slowAnalysis, canRetry,
+  checksLeft, quotaKnown, resetAt, errorMessage, results, analysedAt, report, rankingContext, incrementalFallback, attemptReturned, slowAnalysis, canRetry,
   resumeMatch, retryMatch,
   selectFile, replaceFile, preparePreview, runCheck, onQuotaReset, reset, editPreviewText, hidePreviewPassage, restorePreviewPassage
 } = useMatchFlow();
@@ -116,6 +132,9 @@ const uploadError = ref<string | null>(null);
 const criteria = ref<SearchCriteria>({});
 const savedRanking = ref<SavedRanking | null>(null);
 const savedRankingMessage = ref<string | null>(null);
+const requestedNewOnly = ref(false);
+const canChooseNewOnly = computed(() => Boolean(savedRanking.value?.deviceKey && savedRanking.value.evaluatedOfferDigests?.length));
+let saveGeneration = 0;
 let savedRankingTimer: ReturnType<typeof setTimeout> | undefined;
 const {
   availability, canUpload, message: availabilityMessage, checking: availabilityChecking,
@@ -189,6 +208,8 @@ onUnmounted(() => {
 });
 
 watch(analysisLink, syncRoute);
+watch(cvRevision, () => { requestedNewOnly.value = false; });
+watch(canChooseNewOnly, active => { if (!active) requestedNewOnly.value = false; });
 watch(page, syncAvailability);
 watch(resetAt, (value) => {
   if (value) startCountdown(value);
@@ -233,11 +254,41 @@ function onSavedStorageChange(event: StorageEvent) {
   if (event.key === SAVED_RANKING_KEY || event.key === null) refreshSavedRanking();
 }
 
-function saveCurrentRanking() {
+async function saveCurrentRanking() {
+  const operation = ++saveGeneration;
   const storage = rankingStorage();
-  const offers = projectRankingOffers(results.value);
-  const saved = storage && analysedAt.value && offers && offers.length > 0 &&
-    saveRanking(storage, { analysedAt: analysedAt.value, offers });
+  const date = analysedAt.value;
+  const currentResults = results.value;
+  const offers = projectRankingOffers(currentResults);
+  const completed = rankingContext.value;
+  const previous = storage ? readRanking(storage) : null;
+  const snapshotIdentity = rankingSnapshotIdentity(previous);
+  if (report.value?.analysisMode === 'new-only' &&
+      (!completed?.sourceSnapshot || snapshotIdentity !== completed.sourceSnapshot)) {
+    savedRankingMessage.value = 'Le suivi sauvegardé a changé ou a été effacé. Relancez une analyse complète pour sauvegarder un nouveau classement.';
+    refreshSavedRanking();
+    return;
+  }
+  let metadata = {};
+  if (
+    globalThis.crypto?.subtle && completed && (!completed.reusedDeviceKey || previous?.deviceKey === completed.context.deviceKey)
+  ) {
+    const { contextDigest, deviceKey } = completed.context;
+    const old = report.value?.analysisMode === 'new-only' && previous?.contextDigest === contextDigest &&
+      previous.deviceKey === deviceKey ? previous.evaluatedOfferDigests : undefined;
+    const versions = await evaluatedOfferDigests(crypto.subtle, currentResults, old).catch(() => undefined);
+    if (versions?.length) metadata = { contextDigest, deviceKey, evaluatedOfferDigests: versions };
+  }
+  // An erasure, expiry or another tab save while hashing may invalidate this save.
+  if (operation !== saveGeneration || date !== analysedAt.value || currentResults !== results.value) return;
+  const stillCurrent = storage ? readRanking(storage) : null;
+  if (snapshotIdentity !== rankingSnapshotIdentity(stillCurrent)) {
+    savedRankingMessage.value = 'Le suivi de cet appareil a changé. Sauvegardez de nouveau si vous le souhaitez.';
+    refreshSavedRanking();
+    return;
+  }
+  const saved = storage && date && offers && offers.length > 0 &&
+    saveRanking(storage, { analysedAt: date, offers, ...metadata });
   savedRankingMessage.value = saved
     ? 'Classement sauvegardé sur cet appareil.'
     : 'Ce classement n’a pas pu être sauvegardé sur cet appareil.';
@@ -245,6 +296,8 @@ function saveCurrentRanking() {
 }
 
 function removeSavedRanking() {
+  saveGeneration += 1;
+  requestedNewOnly.value = false;
   const storage = rankingStorage();
   const removed = storage && forgetRanking(storage);
   savedRankingMessage.value = removed
@@ -279,9 +332,23 @@ function removeFile() {
   navigate('#accueil');
 }
 
-function submit(searchCriteria: SearchCriteria) {
+function changeAnalysisMode(event: Event) {
+  requestedNewOnly.value = (event.currentTarget as HTMLInputElement).checked;
+}
+
+async function submit(searchCriteria: SearchCriteria) {
   if (isPreviewLoading.value) return;
-  void runCheck(searchCriteria);
-  criteria.value = {};
+  const rev = cvRevision.value;
+  await runCheck(searchCriteria, {
+    requestedNewOnly: requestedNewOnly.value,
+    readSaved: () => {
+      const storage = rankingStorage();
+      return storage ? readRanking(storage) : null;
+    },
+  });
+  if (cvRevision.value === rev && !selectedFile.value) {
+    requestedNewOnly.value = false;
+    criteria.value = {};
+  }
 }
 </script>

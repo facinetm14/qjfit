@@ -1,6 +1,7 @@
 import { Router, text, type NextFunction, type Request, type Response } from "express";
 import multer from "multer";
 import { ZodError } from "zod";
+import { parseIncrementalMatch } from "./parse-incremental-match.js";
 import { parseSearchCriteria } from "../../../../domain/match-criteria.js";
 import { MatchRequestConflictError, type CreateMatchRequestUseCase } from "../../../../application/usecases/create-match-request.usecase.js";
 import type { GetMatchTicketUseCase } from "../../../../application/usecases/get-match-ticket.usecase.js";
@@ -19,6 +20,7 @@ import { CvTitleSignalMissingError } from "@cv/domain/errors/cv-title-signal-mis
 import { MatchRateLimitExceededError } from "@rate-limiting/domain/errors/match-rate-limit-exceeded.error.js";
 
 export interface MatchControllerDependencies {
+  readonly rankingRevision?: string;
   readonly createMatchRequestUseCase: CreateMatchRequestUseCase;
   readonly previewCvTextUseCase: PreviewCvTextUseCase;
   readonly cvUploadRateLimiter: CvUploadRateLimiterPort;
@@ -108,7 +110,10 @@ export function createMatchRouter(deps: MatchControllerDependencies): Router {
           return;
         }
 
+        const incremental = parseIncrementalMatch(editedCv !== undefined ? req.body?.incremental : undefined);
         const { ticketId, remaining } = await deps.createMatchRequestUseCase.execute({
+          ...(incremental ? { incremental } : {}),
+          ...(deps.rankingRevision ? { rankingRevision: deps.rankingRevision } : {}),
           ...(requestId ? { requestId } : {}),
           ...cvInput,
           ip: req.ip ?? "unknown",
@@ -123,6 +128,11 @@ export function createMatchRouter(deps: MatchControllerDependencies): Router {
       }
     },
   );
+
+  router.get("/ranking-context", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ revision: deps.rankingRevision ?? null });
+  });
 
   router.get(
     "/:id",

@@ -70,6 +70,7 @@
           ou estimés, les tarifs journaliers et les forfaits ne sont pas retenus avec un minimum.
         </small>
       </fieldset>
+      <slot name="analysis-mode" />
       <button v-if="error" class="secondary" type="submit" :disabled="!canSubmitFile">
         Analyser le fichier sans aperçu
       </button>
