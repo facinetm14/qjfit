@@ -2,6 +2,7 @@ export type RoleFamily = "data-engineering" | "product-design" | "backend";
 
 const BACKEND_TARGET = /\b(?:back ?end|developpeu(?:r|se) (?:serveur|cote serveur)|server side (?:engineer|developer))\b/u;
 const BACKEND_ACTION = /^(?:(?:vous(?: allez| devrez)?|you (?:will|must)) )?(?:developp(?:er|ez|erez)|conce(?:voir|vez|vrez)|implement(?:er|ez|erez)|(?:mettrez?|mettez) en (?:oeuvre|œuvre)|maint(?:enir|enez|iendrez)|construire|creer|corriger|fiabiliser|integrer|revoir|optimiser|diagnostiquer|build|design|develop|implement|maintain|improve|fix|debug|optimi[sz]e|integrate)\b/u;
+const BACKEND_NOMINAL_DUTY = /^(?:migration|developpement|maintenance|conception|implement(?:ation|ing)|refonte)(?: (?:des|de|d|du|of|the|nos|les|une)){0,2} (?:api(?:s)?(?: (?:internes?|rest|soap|graphql|http|grpc))?|endpoints? (?:http|rest|graphql)|services? (?:backend|back end|cote serveur))\b/u;
 const API_OBJECT_AT_START = /^(?:(?:les|des|du|un|une|l|the|our|an?|nos|vos|existing|new|partner|public|internal) ){0,3}(?:api|apis|endpoints?|routes? (?:http|rest))\b/u;
 const SEPARATE_BACKEND_ACTION = /\b(?:et|and|puis|then) (?=(?:developper|maintenir|construire|optimiser|fiabiliser|corriger|ecrire|implementer|fix|write|build|maintain|develop|implement)\b)/u;
 const BACKEND_QUERY_ACTION = /^(?:diagnostiquer|optimiser|revoir|corriger|ameliorer|debug|optimi[sz]e|diagnose|fix|tune)\b/u;
@@ -20,6 +21,7 @@ const BACKEND_CLAUSE_EXCLUSIONS = /\b(?:equipes? api|api teams?|licences? api|un
 
 function hasBackendDuty(clause: string): boolean {
   if (BACKEND_CLAUSE_EXCLUSIONS.test(clause)) return false;
+  if (BACKEND_NOMINAL_DUTY.test(clause) && !INFRA_ONLY.test(clause)) return true;
   const action = BACKEND_ACTION.exec(clause);
   if (!action) return false;
   const object = clause.slice(action[0].length).trim();

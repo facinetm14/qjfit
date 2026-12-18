@@ -166,10 +166,14 @@ export async function computeRelevanceScore(
     );
     // These role families have dedicated mission checks: a job title that
     // merely repeats them must not admit payroll, video or sales duties.
-    if (family === "backend" && !specialtyDuty) return 0;
     if (family !== null && family !== "backend" && !specialtyDuty && !groundedAdjacentDuty) return 0;
 
     const titleMatch = await classifyTitleMatch(targetRole, job.title, embeddingProvider, roleSimilarityThreshold);
+    // A requirement-only posting with the exact title remains qualified for
+    // scoring, but requirements cannot override an unrelated real duty.
+    const backendRequirementsOnly = job.title.trim().toLowerCase() === targetRole.trim().toLowerCase() &&
+      relevantEvidence.every(({ kind }) => kind === "requirement");
+    if (family === "backend" && !specialtyDuty && !backendRequirementsOnly) return 0;
     if (titleMatch === "strong") {
       score += STRONG_ROLE_MATCH_WEIGHT;
     } else if (titleMatch === "family" || specialtyDuty || (roleEvidence.length > 0 && stackOverlap > 0)) {
