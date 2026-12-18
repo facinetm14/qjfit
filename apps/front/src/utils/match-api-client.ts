@@ -1,3 +1,4 @@
+import type { IncrementalSubmission } from "./incremental-match.js";
 import type {
   ApiCreateMatchResponse,
   ApiCvPreviewResponse,
@@ -35,7 +36,18 @@ export async function fetchCvPreview(file: File): Promise<FetchCvPreviewResult> 
   }
 }
 
-export async function submitCvMatch(cv: File | string, criteria: SearchCriteria = {}, requestId?: string): Promise<SubmitCvMatchResult> {
+export async function fetchRankingRevision(): Promise<string | null> {
+  try {
+    const response = await fetch('/api/match/ranking-context', { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+    if (!response.ok) return null;
+    const context = (await response.json()) as { revision?: unknown };
+    return typeof context.revision === 'string' && /^[a-f0-9]{64}$/.test(context.revision) ? context.revision : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function submitCvMatch(cv: File | string, criteria: SearchCriteria = {}, requestId?: string, incremental?: IncrementalSubmission): Promise<SubmitCvMatchResult> {
   const fields = {
     targetRole: criteria.targetRole?.trim() || undefined,
     publishedWithinHours: criteria.publishedWithinHours,
@@ -43,7 +55,7 @@ export async function submitCvMatch(cv: File | string, criteria: SearchCriteria 
     minimumSalary: criteria.minimumSalary
   };
   const request: RequestInit = { method: 'POST' };
-  if (typeof cv === 'string' && Object.values(fields).every(value => value === undefined)) {
+  if (typeof cv === 'string' && !incremental && Object.values(fields).every(value => value === undefined)) {
     request.headers = { 'Content-Type': 'text/plain; charset=utf-8' };
     request.body = cv;
   } else {
@@ -52,6 +64,7 @@ export async function submitCvMatch(cv: File | string, criteria: SearchCriteria 
     for (const [name, value] of Object.entries(fields)) {
       if (value !== undefined) formData.append(name, String(value));
     }
+    if (incremental && typeof cv === 'string') formData.append('incremental', JSON.stringify(incremental));
     request.body = formData;
   }
   if (requestId) {

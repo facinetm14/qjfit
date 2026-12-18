@@ -30,8 +30,9 @@ export interface SavedRankingOffer {
 export interface SavedRankingInput {
   readonly analysedAt: string;
   readonly offers: readonly SavedRankingOffer[];
-  /** A SHA-256 digest computed from the effective context, not its contents. */
+  /** Device-local HMAC of the effective context, never a bare CV digest. */
   readonly contextDigest?: string;
+  readonly deviceKey?: string;
   /** SHA-256 digests of evaluated public offer identities and versions. */
   readonly evaluatedOfferDigests?: readonly string[];
 }
@@ -45,7 +46,7 @@ const sources = new Set<unknown>(["france-travail", "wttj-rss"]);
 const contracts = new Set<unknown>(["CDI", "CDD", "Freelance", "Internship", "Apprenticeship", "Other"]);
 const remotes = new Set<unknown>(["Full", "Hybrid", "OnSite", "Unknown"]);
 const offerFields = new Set(["offerId", "source", "title", "company", "location", "contract", "remote", "score", "publishedAt", "conditionsVersion"]);
-const snapshotFields = new Set(["version", "analysedAt", "savedAt", "offers", "contextDigest", "evaluatedOfferDigests"]);
+const snapshotFields = new Set(["version", "analysedAt", "savedAt", "offers", "contextDigest", "deviceKey", "evaluatedOfferDigests"]);
 
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -104,7 +105,8 @@ function snapshot(
     if (!offer) return null;
     offers.push(offer);
   }
-  const { contextDigest, evaluatedOfferDigests } = x;
+  const { contextDigest, deviceKey, evaluatedOfferDigests } = x;
+  if (deviceKey !== undefined && (!contextDigest || !digest(deviceKey))) return null;
   if (contextDigest !== undefined && !digest(contextDigest)) return null;
   if (evaluatedOfferDigests !== undefined &&
       (!contextDigest || !Array.isArray(evaluatedOfferDigests) ||
@@ -115,6 +117,7 @@ function snapshot(
     analysedAt,
     offers,
     ...(contextDigest !== undefined ? { contextDigest } : {}),
+    ...(deviceKey !== undefined ? { deviceKey } : {}),
     ...(evaluatedOfferDigests !== undefined ? { evaluatedOfferDigests: [...new Set(evaluatedOfferDigests)] } : {}),
   };
 }

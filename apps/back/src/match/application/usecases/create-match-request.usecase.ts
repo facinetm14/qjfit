@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { applyIncrementalMatch, type IncrementalMatch } from "../../domain/incremental-match.js";
 import { matchesSearchCriteria, type MatchCriteria } from "../../domain/match-criteria.js";
 import { inject, injectable } from "inversify";
 import type {
@@ -38,6 +39,8 @@ export type CreateMatchRequestInput = {
   readonly now: Date;
   readonly criteria?: MatchCriteria;
   readonly requestId?: string;
+  readonly incremental?: IncrementalMatch;
+  readonly rankingRevision?: string;
 } & (
   | { readonly cvFile: CvFile; readonly cvMarkdown?: never }
   | { readonly cvMarkdown: string; readonly cvFile?: never }
@@ -61,6 +64,7 @@ function matchFingerprint(input: CreateMatchRequestInput, requestId: string): st
       requestId, input.cvFile?.mimeType ?? "text",
       criteria?.targetRole ?? null, criteria?.publishedWithinHours ?? null,
       criteria?.remotePolicy ?? null, criteria?.minimumSalary ?? null,
+      input.incremental ?? null,
     ]))
     .update(input.cvFile?.buffer ?? input.cvMarkdown ?? "")
     .digest("hex");
@@ -157,7 +161,7 @@ export class CreateMatchRequestUseCase {
     if (!input.requestId) await this.matchTicketStore.createPending(ticketId, input.now);
 
     queueMicrotask(() => {
-      this.runMatchPipeline(ticketId, signatureCvContext, cvMarkdown, input.now, refund, criteria).catch(() => {
+      this.runMatchPipeline(ticketId, signatureCvContext, cvMarkdown, input.now, refund, criteria, input.incremental, input.rankingRevision).catch(() => {
         this.logger.error({ code: "match_pipeline_failed" }, "Match pipeline failed");
       });
     });
@@ -170,9 +174,13 @@ export class CreateMatchRequestUseCase {
     now: Date,
     refund: RefundMatchAttempt,
     criteria: MatchCriteria,
+    incremental: IncrementalMatch | undefined,
+    rankingRevision: string | undefined,
   ): Promise<void> {
     const scopedLocation = criteria.remotePolicy === "Full" ? null : cvContext.location;
     let scoring: ScoreMatchCandidatesOutput;
+    let mode: "full" | "new-only" = "full";
+    let skipped = 0;
     try {
       await this.ensureFreshJobPoolForSignature.execute({
         querySignature: buildQuerySignature({ ...cvContext, location: scopedLocation }),
@@ -185,12 +193,15 @@ export class CreateMatchRequestUseCase {
       });
       const jobs = await this.jobsRepository.findMany();
       const eligible = jobs.filter((job) => matchesSearchCriteria(job, criteria, now, cvContext.location));
+      const plan = applyIncrementalMatch(eligible, incremental, rankingRevision);
+      mode = plan.mode;
+      skipped = plan.skipped;
       // Explicit full remote uses the advertised residence rule above rather
       // than the downstream geographic gate on the offer's office address.
       scoring = await this.scoreMatchCandidatesUseCase.execute({
         cvContext: { ...cvContext, location: scopedLocation },
         cvMarkdown,
-        jobs: eligible,
+        jobs: plan.jobs,
         now,
         ...(criteria.targetRole || criteria.minimumSalary !== undefined
           ? { preferences: { targetRole: criteria.targetRole, minimumSalary: criteria.minimumSalary } }
@@ -213,9 +224,11 @@ export class CreateMatchRequestUseCase {
       );
       return;
     }
-    const completedReport = criteria.minimumSalary === undefined
-      ? report
-      : { ...report, appliedMinimumSalary: criteria.minimumSalary };
+    const completedReport = {
+      ...report,
+      ...(criteria.minimumSalary === undefined ? {} : { appliedMinimumSalary: criteria.minimumSalary }),
+      ...(rankingRevision ? { rankingRevision, analysisMode: mode, alreadyEvaluated: skipped } : {}),
+    };
     await this.matchTicketStore.markCompleted(
       ticketId,
       { results, report: completedReport },

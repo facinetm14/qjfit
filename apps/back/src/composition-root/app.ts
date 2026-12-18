@@ -8,6 +8,7 @@ import type { CvUploadRateLimiterPort } from '@rate-limiting/application/ports/c
 import { createMatchRouter } from '@match/infrastructure/adapters/input/rest/match.controller.js';
 
 export interface AppDependencies {
+  readonly rankingRevision?: string;
   readonly createMatchRequestUseCase: CreateMatchRequestUseCase;
   readonly previewCvTextUseCase: PreviewCvTextUseCase;
   readonly cvUploadRateLimiter: CvUploadRateLimiterPort;

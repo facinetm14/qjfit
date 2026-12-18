@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import request from "supertest";
 import pino from "pino";
 import { createApp, type AppDependencies } from "./app.js";
@@ -286,6 +287,54 @@ describe("createApp", () => {
   });
 
   describe("POST /api/match + GET /api/match/:id", () => {
+    maybeIt("reuses only exact evaluated job versions for the same ranking revision before scoring", async () => {
+      const fixture = Array.from({ length: 13 }, (_, index) => buildJob({
+        id: `offer-${index}`, conditionsVersion: "a".repeat(64),
+      }));
+      const jobs = fixture.slice(0, 10);
+      const scorer = new FakeScoreMatchCandidates();
+      const revision = "b".repeat(64);
+      const app = createApp(pino({ enabled: false }), {
+        ...buildDeps({ jobs, scoreMatchCandidates: scorer }), rankingRevision: revision,
+      });
+      const metadata = await request(app).get("/api/match/ranking-context");
+      expect(metadata.body).toEqual({ revision });
+      expect(metadata.headers["cache-control"]).toBe("no-store");
+      const offers = (items: readonly Job[]) => items.map(({ id, conditionsVersion }) =>
+        createHash("sha256").update(JSON.stringify([id, conditionsVersion])).digest("hex"));
+      const run = async (attempt: number, evaluatedOfferDigests?: readonly string[], expectedRevision = revision) => {
+        let submission = request(app).post("/api/match")
+          .set("X-Forwarded-For", `203.0.113.${attempt}`)
+          .field("cvMarkdown", "Backend Developer, Paris, CDI, Node.js.");
+        if (evaluatedOfferDigests) submission = submission.field("incremental", JSON.stringify({ expectedRevision, evaluatedOfferDigests }));
+        const accepted = await submission;
+        expect(accepted.status).toBe(202);
+        await flushMicrotasks();
+        const response = await request(app).get(`/api/match/${accepted.body.ticketId}`);
+        expect(response.status).toBe(200);
+        expect(response.body.status).toBe("completed");
+        return response.body;
+      };
+
+      expect((await run(1)).results).toHaveLength(10);
+      jobs.push(...fixture.slice(10));
+      const next = await run(2, offers(fixture.slice(0, 10)));
+      expect(next.results).toHaveLength(3);
+      expect(next.report).toMatchObject({ rankingRevision: revision, analysisMode: "new-only", alreadyEvaluated: 10 });
+      expect(scorer.calls[1]?.jobs.map(({ id }) => id)).toEqual(fixture.slice(10).map(({ id }) => id));
+      expect((await run(3, offers(fixture))).results).toEqual([]);
+
+      jobs.splice(0, 1, buildJob({ id: "offer-0", conditionsVersion: "c".repeat(64) }));
+      jobs.splice(1, 1, buildJob({ id: "offer-1" }));
+      expect((await run(4, offers(fixture))).results).toHaveLength(2);
+      expect(scorer.calls[3]?.jobs.map(({ id }) => id)).toEqual(["offer-0", "offer-1"]);
+
+      const changed = await run(5, offers(fixture), "d".repeat(64));
+      expect(changed.results).toHaveLength(13);
+      expect(changed.report).toMatchObject({ analysisMode: "full", alreadyEvaluated: 0 });
+      expect((await run(6)).results).toHaveLength(13);
+    });
+
     maybeIt("uploads a CV, returns 202, and the ticket eventually completes with scored results", async () => {
       const logger = pino({ enabled: false });
       const jobs = [buildJob()];

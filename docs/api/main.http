@@ -73,3 +73,29 @@ GET {{baseUrl}}/api/match/{{ticketId}}
 # Using the same key with a different CV or criteria returns 409 without disclosing the ticket.
 # A replay can return 202 with only ticketId; poll GET /api/match/:id, do not create a new upload.
 # Treat the identifier like a password while the ticket is valid. Do not copy it to logs or onboarding links.
+
+### Match - Discover whether a ranking can reuse evaluated versions
+# The revision is opaque and can be null (no pinned effective model).
+# No CV or identity is sent. Consultation does not consume quota or trigger collection.
+GET {{baseUrl}}/api/match/ranking-context
+
+### Match - Analyze only unseen versions of eligible offers
+# Text preview submission only. The visitor must choose this mode and have a
+# matching, nonexpired local ranking. Never send the local HMAC, device key or
+# saved ranking. Only send SHA-256 digests of JSON([public job ID, conditionsVersion]).
+# The ranking route may change after preview: then the request runs in full.
+# Missing/unknown conditionsVersions are not excluded. Publication still limits
+# eligibility before exclusions; remaining offers go through ordinary scoring.
+# Completed report: rankingRevision, analysisMode ("new-only" / "full"), alreadyEvaluated.
+# Bump the ranking contract version in bootstrap when scoring or CV rules change.
+POST {{baseUrl}}/api/match
+Content-Type: application/json
+
+{
+  "cvMarkdown": "Backend Developer\nMobilité : Lyon",
+  "targetRole": "Backend Developer",
+  "incremental": {
+    "expectedRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "evaluatedOfferDigests": ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
+  }
+}

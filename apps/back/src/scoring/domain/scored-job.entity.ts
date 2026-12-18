@@ -16,6 +16,9 @@ export interface ScoringReport {
   readonly sent: number;
   readonly evaluated: number;
   readonly appliedMinimumSalary?: number;
+  readonly rankingRevision?: string;
+  readonly analysisMode?: "full" | "new-only";
+  readonly alreadyEvaluated?: number;
 }
 
 export interface MatchScoringResult {
