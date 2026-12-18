@@ -322,25 +322,35 @@ describe("FranceTravailConnector", () => {
       expect(result.jobs).toHaveLength(120);
     });
 
-    it("stops at the API's navigable cap (last index 1149) even if Content-Range reports more", async () => {
-      const calls: string[] = [];
-      const fetcher = async (url: string) => {
-        calls.push(url);
-        return response(pageOf(150), { contentRange: "offres 0-149/5000" });
-      };
-      const connector = new FranceTravailConnector(
-        { baseUrl: "https://api.test", pageSize: 150, fetcher, sleep: noopSleep },
-        buildAuthClient(),
-      );
+    it.each([150, 80, 40])(
+      "fetches the full reachable range without gaps or overlap (page size %i)",
+      async (pageSize) => {
+        const windows: Array<readonly [number, number]> = [];
+        const fetcher = async (url: string) => {
+          const [start, end] = new URL(url).searchParams.get("range")!
+            .split("-").map(Number) as [number, number];
+          windows.push([start, end]);
+          if (start > 1000 || end > 1149 || end - start >= 150) {
+            return response({}, { ok: false, status: 400 });
+          }
+          return response(pageOf(end - start + 1, start), {
+            contentRange: `offres ${start}-${end}/5000`,
+          });
+        };
+        const connector = new FranceTravailConnector(
+          { baseUrl: "https://api.test", pageSize, fetcher, sleep: noopSleep },
+          buildAuthClient(),
+        );
 
-      const result = await connector.fetch("run-1");
+        const result = await connector.fetch("run-1");
 
-      expect(calls[calls.length - 1]).toBe(
-        "https://api.test/offres/search?range=1050-1149",
-      );
-      expect(calls).toHaveLength(8);
-      expect(result.jobs.length).toBeGreaterThan(0);
-    });
+        expect(windows[0]).toEqual([0, pageSize - 1]);
+        expect(windows.at(-1)).toEqual([1000, 1149]);
+        expect(result.jobs.map(({ sourceJobId }) => sourceJobId)).toEqual(
+          Array.from({ length: 1150 }, (_, i) => `FT-${i}`),
+        );
+      },
+    );
 
     it("does not fetch another page when a page comes back empty", async () => {
       const calls: string[] = [];
