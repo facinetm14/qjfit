@@ -87,3 +87,27 @@ it('prefills the detected role, allows clearing, and submits corrections', async
     app.unmount();
   }
 });
+
+it('disables submission but still allows choosing another CV during replacement', async () => {
+  const root = new TestNode('#root');
+  const onReplace = vi.fn();
+  const onSubmit = vi.fn();
+  const app = renderer.createApp(PreparationPanel, {
+    filename: 'A.pdf', loading: true, replacing: true, markdown: 'Texte anonymisé de A',
+    error: null, hiddenPassages: [], onReplace, onSubmit
+  });
+  const doc = new File(['C'], 'C.pdf', { type: 'application/pdf' });
+  app.mount(root);
+  try {
+    expect(root.find(node => node.props.type === 'submit')?.props.disabled).toBe(true);
+    root.find(node => node.tag === 'form')!.fire('onSubmit');
+    expect(onSubmit).not.toHaveBeenCalled();
+    const input = root.find(node => node.props.type === 'file')!;
+    Object.assign(input, { files: [doc] });
+    input.fire('onChange');
+    expect(onReplace).toHaveBeenCalledExactlyOnceWith(doc);
+    expect(input.value).toBe('');
+  } finally {
+    app.unmount();
+  }
+});

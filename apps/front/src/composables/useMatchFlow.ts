@@ -6,7 +6,8 @@ import { fetchCvPreview, fetchMatchTicket, submitCvMatch } from '../utils/match-
 import { toMatchedJobs } from '../utils/map-scored-job.js';
 import { asSourceRanges, visibleSections } from '../utils/cv-preview.js';
 import type { HiddenPassage, TextRange } from '../utils/cv-preview.js';
-import { validateCvFile } from '../utils/validate-cv-file.js';
+import { CV_MAX_FILE_SIZE_BYTES, validateCvFile } from '../utils/validate-cv-file.js';
+import { createCvSelection } from '../utils/cv-selection.js';
 import { isMatchReceiptFresh, readMatchReceipt, writeMatchReceipt } from '../utils/match-receipt.js';
 import type { MatchReceipt } from '../utils/match-receipt.js';
 
@@ -45,7 +46,11 @@ export function createMatchFlow() {
     const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase('fr').replace(/\s+/g, ' ').trim();
     return normalize(visible).includes(normalize(snapshot.role)) ? snapshot.role : null;
   });
-  const isPreviewLoading = ref(false);
+  const isPreparingPreview = ref(false);
+  const isReplacingCv = ref(false);
+  const isPreviewLoading = computed(() => isPreparingPreview.value || isReplacingCv.value);
+  const replacementError = ref<string | null>(null);
+  const reviewReplacement = ref(false);
   const previewError = ref<string | null>(null);
   const results = ref<readonly MatchedJob[]>([]);
   const report = ref<ApiScoringReport>();
@@ -58,18 +63,74 @@ export function createMatchFlow() {
   let retrySubmission: { requestId: string; startedAt: number; cv: File | string; criteria?: SearchCriteria } | null = null;
 
   let previewLoad: ReturnType<typeof fetchCvPreview> | null = null;
+  let previewController: AbortController | null = null;
+  let replacementController: AbortController | null = null;
+
+  const cvSelection = createCvSelection<File | null, { markdown: string; role: string | null }>({
+    validate: (file) => {
+      if (!file) return 'Choisissez un seul CV à la fois.';
+      if (validateCvFile(file).valid) return null;
+      return file.size > CV_MAX_FILE_SIZE_BYTES
+        ? 'Le fichier dépasse la limite de 5 Mo.'
+        : 'Choisissez un fichier PDF ou DOCX.';
+    },
+    read: async (file) => {
+      if (!file) return { kind: 'error', message: 'Aucun fichier sélectionné.' };
+      const controller = new AbortController();
+      replacementController = controller;
+      try {
+        const result = await fetchCvPreview(file, controller.signal);
+        if (result.kind === 'error') return result;
+        const markdown = result.markdown.replace(/\r\n?/g, '\n');
+        if (!markdown.trim()) {
+          return { kind: 'error', message: 'Ce CV ne contient pas de texte lisible.' };
+        }
+        return { kind: 'ok', preview: { markdown, role: result.targetRole ?? null } };
+      } finally {
+        if (replacementController === controller) replacementController = null;
+      }
+    },
+    onPending: (active) => { isReplacingCv.value = active; },
+    onError: (message) => { replacementError.value = message; },
+    onAccept: (file, preview) => {
+      if (!file) return;
+      reviewReplacement.value = hiddenPassages.value.length > 0;
+      clearPreview();
+      selectedFile.value = file;
+      originalMarkdown.value = preview.markdown;
+      detectionSnapshot.value = preview;
+      isPreviewOpen.value = true;
+    }
+  });
+
+  function cancelReplacement() {
+    cvSelection.cancel();
+    replacementController?.abort();
+    replacementController = null;
+    reviewReplacement.value = false;
+  }
+
+  function replaceFile(file: File | null) {
+    if (panel.value !== 'upload') return;
+    replacementController?.abort();
+    replacementController = null;
+    return cvSelection.select(file);
+  }
 
   function clearPreview() {
     isPreviewOpen.value = false;
     originalMarkdown.value = null;
     detectionSnapshot.value = null;
     hiddenPassages.value = [];
-    isPreviewLoading.value = false;
+    isPreparingPreview.value = false;
     previewError.value = null;
     previewLoad = null;
+    previewController?.abort();
+    previewController = null;
   }
 
   function selectFile(file: File | null) {
+    cancelReplacement();
     selectedFile.value = file;
     fileError.value = file ? validateCvFile(file).error ?? null : null;
     clearPreview();
@@ -90,7 +151,7 @@ export function createMatchFlow() {
 
   async function preparePreview() {
     const file = selectedFile.value;
-    if (!file || fileError.value) return;
+    if (!file || fileError.value || isReplacingCv.value) return;
     previewError.value = null;
 
     // The previewed markdown is cached for the currently selected file so
@@ -104,8 +165,10 @@ export function createMatchFlow() {
       return;
     }
 
-    isPreviewLoading.value = true;
-    const load = fetchCvPreview(file);
+    isPreparingPreview.value = true;
+    const controller = new AbortController();
+    previewController = controller;
+    const load = fetchCvPreview(file, controller.signal);
     previewLoad = load;
     try {
       const result = await load;
@@ -121,7 +184,8 @@ export function createMatchFlow() {
     } finally {
       if (previewLoad === load) {
         previewLoad = null;
-        isPreviewLoading.value = false;
+        previewController = null;
+        isPreparingPreview.value = false;
       }
     }
   }
@@ -261,8 +325,7 @@ export function createMatchFlow() {
     const startedAt = Date.now();
     const cv = previewMarkdown.value ?? file;
     retrySubmission = null;
-    selectedFile.value = null;
-    clearPreview();
+    selectFile(null);
     await sendMatch({ cv, requestId, startedAt, ...(criteria === undefined ? {} : { criteria }) });
   }
 
@@ -302,9 +365,7 @@ export function createMatchFlow() {
     slowAnalysis.value = false;
     canRetry.value = false;
     panel.value = 'upload';
-    selectedFile.value = null;
-    fileError.value = null;
-    clearPreview();
+    selectFile(null);
     results.value = [];
     report.value = undefined;
     attemptReturned.value = false;
@@ -322,7 +383,11 @@ export function createMatchFlow() {
     detectedRole,
     hiddenPassages,
     isPreviewLoading,
+    isReplacingCv,
     previewError,
+    replacementError,
+    reviewReplacement,
+    replaceFile,
     results,
     report,
     attemptReturned,

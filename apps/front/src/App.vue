@@ -14,12 +14,16 @@
       v-if="page === 'analysis' && selectedFile && panel === 'upload'"
       :filename="selectedFile.name"
       :loading="isPreviewLoading"
+      :replacing="isReplacingCv"
+      :replacement-error="replacementError"
+      :review-replacement="reviewReplacement"
       :markdown="previewMarkdown"
       :detected-role="detectedRole"
       :hidden-passages="hiddenPassages"
       :error="previewError"
       v-model:criteria="criteria"
       @remove="removeFile"
+      @replace="replaceFile"
       @retry="preparePreview"
       @submit="submit"
       @edit="editPreviewText"
@@ -72,10 +76,11 @@ import { validateCvFile } from './utils/validate-cv-file.js';
 import type { SearchCriteria } from './types/search-criteria.js';
 
 const {
-  panel, selectedFile, isPreviewLoading, previewMarkdown, previewError, hiddenPassages, detectedRole,
+  panel, selectedFile, isPreviewLoading, isReplacingCv, replacementError, reviewReplacement,
+  previewMarkdown, previewError, hiddenPassages, detectedRole,
   checksLeft, quotaKnown, resetAt, errorMessage, results, report, attemptReturned, slowAnalysis, canRetry,
   resumeMatch, retryMatch,
-  selectFile, preparePreview, runCheck, onQuotaReset, reset, editPreviewText, hidePreviewPassage, restorePreviewPassage
+  selectFile, replaceFile, preparePreview, runCheck, onQuotaReset, reset, editPreviewText, hidePreviewPassage, restorePreviewPassage
 } = useMatchFlow();
 
 const main = ref<HTMLElement | null>(null);
@@ -154,13 +159,18 @@ function updatePage() {
 
 function selectFiles(files: FileList) {
   if (panel.value === 'scanning') return;
-  const file = files[0];
-  if (files.length !== 1 || !file || !validateCvFile(file).valid) {
+  const file = files.length === 1 ? files[0] : undefined;
+  if (selectedFile.value && panel.value === 'upload') {
+    uploadError.value = null;
+    navigate('#preparer');
+    void replaceFile(file ?? null);
+    return;
+  }
+  if (!file || !validateCvFile(file).valid) {
     uploadError.value = 'Choisissez un seul fichier PDF ou DOCX de 5 Mo maximum.';
     return;
   }
   uploadError.value = null;
-  criteria.value = {};
   reset();
   selectFile(file);
   navigate('#preparer');
@@ -169,11 +179,11 @@ function selectFiles(files: FileList) {
 
 function removeFile() {
   reset();
-  criteria.value = {};
   navigate('#accueil');
 }
 
 function submit(searchCriteria: SearchCriteria) {
+  if (isPreviewLoading.value) return;
   void runCheck(searchCriteria);
   criteria.value = {};
 }
