@@ -1,4 +1,4 @@
-import { evidenceFamilyForTarget, hasSpecializedDuty } from "@jobs/domain/specialized-job-duty.js";
+import { evidenceFamilyForTarget, hasSpecializedDuty, positiveDutySpans } from "@jobs/domain/specialized-job-duty.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import { extractJobDescriptionEvidence } from "@jobs/domain/job-description-evidence.js";
@@ -162,7 +162,9 @@ export async function computeRelevanceScore(
     const specialtyDuty = family !== null && relevantEvidence.some(({ kind, text }) =>
       kind === "duty" && hasSpecializedDuty(text, family)
     );
-    const groundedAdjacentDuty = stackOverlap > 0 && roleEvidence.some(({ kind }) => kind === "duty");
+    const groundedAdjacentDuty = stackOverlap > 0 && roleEvidence.some(({ kind, text }) =>
+      kind === "duty" && positiveDutySpans(text).some(span => matchesRoleEvidence(targetRole, techStack, span))
+    );
     // These role families have dedicated mission checks: a job title that
     // merely repeats them must not admit payroll, video or sales duties.
     if (family !== null && !specialtyDuty && !groundedAdjacentDuty) return 0;

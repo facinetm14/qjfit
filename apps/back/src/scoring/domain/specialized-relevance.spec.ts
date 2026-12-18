@@ -45,6 +45,16 @@ describe("mission-based data engineering and product design relevance", () => {
       "Concevoir exclusivement des vidéos publicitaires ; Figma sert uniquement à lire le brief."],
     ["Designer produit", "Designer produit commercial",
       "Piloter des ventes en boutique ; le design system décrit la marque mais ne fait pas partie du poste."],
+    ["Data Engineer", "Responsable commercial",
+      "Construire des pipelines de prospection commerciale dans notre CRM."],
+    ["Data Engineer", "Data Engineer paie",
+      "Maintenir le logiciel de paie sans écrire d’ETL ni construire de pipelines ou d’entrepôts de données."],
+    ["Product Designer", "Ingénieur mécanique",
+      "Concevoir des prototypes de pièces mécaniques sur imprimante 3D."],
+    ["Data Engineer", "Ingénieur commercial",
+      "Construire des pipelines de prospection commerciale en Python pour le CRM."],
+    ["Product Designer", "Technicien bureau d’études",
+      "Concevoir des prototypes de pièces mécaniques avec une application de CAO."],
   ])("rejects superficial titles and tool mentions for %s", async (target, title, description) => {
     expect(await score(target, title, description, ["Python", "Figma"])).toBe(0);
   });
