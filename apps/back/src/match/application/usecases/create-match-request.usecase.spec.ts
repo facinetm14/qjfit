@@ -13,6 +13,7 @@ import type { JobsRepositoryPort } from "@jobs/application/ports/jobs-repository
 import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import type { MatchTicket } from "../../domain/match-ticket.entity.js";
+import { deserializeMatchTicket, serializeMatchTicket } from "../../infrastructure/adapters/output/match-ticket/match-ticket.mapper.js";
 import type { MatchScoringResult, ScoredJob } from "@scoring/domain/scored-job.entity.js";
 import { ScoreMatchCandidatesUseCase } from "@scoring/application/usecases/score-match-candidates.usecase.js";
 import type {
@@ -279,6 +280,45 @@ describe("CreateMatchRequestUseCase", () => {
     await flushMicrotasks();
     expect(await tickets.get(ticketId)).toMatchObject(expected);
     expect(rateLimiter.refund).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the submitted fixed minimum over the CV and keeps it in restored results", async () => {
+    const tickets = new FakeMatchTicketStore();
+    const scorer = new FakeScoreMatchCandidates();
+    const useCase = new CreateMatchRequestUseCase(
+      new FakeRateLimiter(allowedDecision()),
+      new FakeCvTextExtractor(),
+      tickets,
+      new FakeJobsRepository([
+        buildJob({ id: "published-range", salaryMin: 40000, salaryMax: 47000 }),
+        buildJob({ id: "below-minimum", salaryMin: 42000, salaryMax: 42000 }),
+        buildJob({ id: "unpublished-salary" }),
+      ]),
+      new FakeEnsureFreshJobPoolForSignature(),
+      scorer,
+      new FakeLogger(),
+    );
+
+    const { ticketId } = await useCase.execute({
+      cvMarkdown: "Backend Developer, Paris, CDI\nSalaire souhaité : 50 k€",
+      criteria: { minimumSalary: 45000 },
+      ip: "203.0.113.5",
+      now: new Date("2026-07-24T10:00:00.000Z"),
+    });
+
+    await flushMicrotasks();
+    expect(scorer.calls).toHaveLength(1);
+    expect(scorer.calls[0]).toMatchObject({
+      cvContext: { salaryFloor: 45000 },
+      preferences: { minimumSalary: 45000 },
+      jobs: [{ id: "published-range", salaryMin: 40000, salaryMax: 47000 }],
+    });
+    const completed = await tickets.get(ticketId);
+    expect(completed?.status).toBe("completed");
+    expect(deserializeMatchTicket(serializeMatchTicket(completed!))).toMatchObject({
+      report: { eligible: 1, appliedMinimumSalary: 45000 },
+      results: [{ job: { id: "published-range" } }],
+    });
   });
 
   it("returns a ticket id immediately without waiting for the candidate lookup", async () => {

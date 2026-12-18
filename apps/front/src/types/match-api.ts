@@ -27,6 +27,10 @@ export interface ApiJob {
   readonly dedupKey: string;
   readonly fetchedAt: string;
   readonly publishedAt?: string | null;
+  readonly conditionsVersion?: string;
+  readonly salaryLabel?: string;
+  readonly salaryMin?: number | null;
+  readonly salaryMax?: number | null;
 }
 
 export interface ApiScoredJob {
@@ -44,6 +48,7 @@ export interface ApiScoringReport {
   readonly eligible: number;
   readonly sent: number;
   readonly evaluated: number;
+  readonly appliedMinimumSalary?: number;
 }
 
 export interface ApiSkillEvidence {

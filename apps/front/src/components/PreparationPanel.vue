@@ -56,7 +56,10 @@
               :aria-describedby="salaryHelpId" @input="updateSalary">
           </label>
         </div>
-        <small :id="salaryHelpId">Un minimum exclut les offres sans salaire fixe annoncé.</small>
+        <small :id="salaryHelpId">
+          Seule la borne haute du salaire fixe brut annuel annoncé est comparée. Les salaires inconnus
+          ou estimés, les tarifs journaliers et les forfaits ne sont pas retenus avec un minimum.
+        </small>
       </fieldset>
       <button v-if="error" class="secondary" type="submit" :disabled="!canSubmitFile">
         Analyser le fichier sans aperçu
