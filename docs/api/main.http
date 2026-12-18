@@ -120,3 +120,14 @@ Content-Type: application/json
 # A capacity refusal with zero valid scores returns the visitor's attempt.
 # Explicitly configured self-hosting disables the daily IP quota unless opted in; upload burst limits remain.
 GET {{baseUrl}}/api/scoring/availability
+
+### Match results - Read current availability of public offers
+# At most 100 submitted public job IDs per request (duplicate IDs are collapsed).
+# No CV, search preferences, ticket ID or URL accepted; no provider calls.
+# 200 { offers: [{ id, status: active|closed|unverified, source?, url? }] }.
+# An official link is supplied only for recently observed active offers.
+# Missing/old evidence is unverified, never closed. Cache-Control: no-store.
+POST {{baseUrl}}/api/jobs/availability
+Content-Type: application/json
+
+{"ids":["replace-with-a-public-offer-id"]}

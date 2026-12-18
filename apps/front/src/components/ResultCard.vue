@@ -43,21 +43,23 @@
         <summary>Description de l’offre</summary>
         <p>{{ job.full }}</p>
       </details>
-      <a v-if="offerUrl" class="link" :href="offerUrl" target="_blank" rel="noopener noreferrer">
-        Voir l’offre ↗
-      </a>
+      <OfferAvailabilityLink v-if="!example" :availability="availability" />
     </div>
   </details>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import OfferAvailabilityLink from './OfferAvailabilityLink.vue';
+import type { OfferAvailability } from '../utils/offer-availability.js';
 import { explainSalaryMinimum, formatPublishedSalary } from '../utils/published-salary.js';
 import { remotePolicyLabel, scoreTier, sourceLabel, type MatchedJob } from '../types/job.js';
 
 interface Props {
   job: MatchedJob;
   initiallyOpen: boolean;
+  availability?: OfferAvailability | undefined;
+  example?: boolean;
 }
 
 const props = defineProps<Props>();
@@ -74,7 +76,4 @@ const publicationDate = computed(() => {
 const publishedSalary = computed(() => formatPublishedSalary(props.job));
 const salaryMinimumExplanation = computed(() => explainSalaryMinimum(props.job, props.job.appliedMinimumSalary));
 
-const offerUrl = computed(() => {
-  return /^https?:\/\//i.test(props.job.url) ? props.job.url : null;
-});
 </script>

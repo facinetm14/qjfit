@@ -1,3 +1,4 @@
+import type { OfferAvailabilityReader } from "@jobs/application/ports/offer-availability-reader.port.js";
 import { createHash } from "node:crypto";
 import { createApp } from "./app.js";
 import { scoringCapacityIsEnforced, scoringIpQuotaIsEnabled } from "./config.js";
@@ -34,6 +35,7 @@ export function bootstrap(deps: CreateSchedulerFromEnvDeps = {}): void {
       config.SCORING_BATCH_SIZE, config.SCORING_SINGLE_BATCH,
     ])).digest("hex");
   const app = createApp(logger, {
+    offerAvailability: container.get<OfferAvailabilityReader>(TYPES.JobsRepository),
     ...(rankingRevision ? { rankingRevision } : {}),
     scoringAvailability: container.get<ScoringAvailabilityReader>(TYPES.ScoringCapacity),
     scoringAvailabilityPolicy: {

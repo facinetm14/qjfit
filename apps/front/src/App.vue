@@ -60,6 +60,7 @@
       v-if="panel === 'results'"
       v-show="page === 'analysis'"
       :jobs="results"
+      :check-availability="page === 'analysis'"
       :report="report"
       :attempt-returned="attemptReturned"
       :quota="quota"

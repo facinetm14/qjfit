@@ -10,6 +10,7 @@
           <strong>{{ offer.title }}</strong>
           <p>{{ offer.company }} · {{ offer.location }} · {{ offer.contract }} · {{ sourceLabel(offer.source) }}</p>
           <p>Note : {{ offer.score }}/100</p>
+          <OfferAvailabilityLink :availability="availability.get(offer.offerId)" />
         </li>
       </ol>
       <button class="secondary" type="button" @click="$emit('forget')">Effacer de cet appareil</button>
@@ -21,11 +22,14 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import OfferAvailabilityLink from './OfferAvailabilityLink.vue';
+import { useOfferAvailability } from '../composables/useOfferAvailability.js';
 import type { SavedRanking } from '../utils/saved-ranking.js';
 import { sourceLabel } from '../types/job.js';
 
 const props = defineProps<{ ranking: SavedRanking | null; message: string | null }>();
 defineEmits<{ forget: [] }>();
+const availability = useOfferAvailability(() => props.ranking?.offers.map(offer => offer.offerId) ?? []);
 const analysisDate = computed(() => props.ranking
   ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'Europe/Paris' })
     .format(new Date(props.ranking.analysedAt))
