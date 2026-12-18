@@ -1,6 +1,6 @@
 // @vitest-environment vue-client-renderer
 import { expect, it, vi } from 'vitest';
-import { nextTick } from 'vue';
+import { defineComponent, h, nextTick, ref } from 'vue';
 import PreparationPanel from './PreparationPanel.vue';
 import { renderer, TestNode } from '../../test/vue-client-renderer.js';
 
@@ -107,6 +107,47 @@ it('disables submission but still allows choosing another CV during replacement'
     input.fire('onChange');
     expect(onReplace).toHaveBeenCalledExactlyOnceWith(doc);
     expect(input.value).toBe('');
+  } finally {
+    app.unmount();
+  }
+});
+
+it('clears selection and occurrence search when a different accepted CV has the same name and text', async () => {
+  const root = new TestNode('#root');
+  const revision = ref(1);
+  const onHide = vi.fn();
+  const app = renderer.createApp(defineComponent({
+    setup: () => () => {
+      const props = {
+        filename: 'cv.pdf',
+        cvRevision: revision.value,
+        loading: false,
+        markdown: 'Paris, Lyon, Paris',
+        error: null,
+        hiddenPassages: [],
+        onHide
+      };
+      return h(PreparationPanel, props);
+    }
+  }));
+  app.mount(root);
+  try {
+    const textarea = root.find(node => node.tag === 'textarea')!;
+    textarea.selectionEnd = 5;
+    textarea.fire('onSelect');
+    await nextTick();
+    const hide = () => root.find(node => node.tag === 'button' && node.text === 'Masquer la sélection')!;
+    expect(hide().props.disabled).toBe(false);
+    const occurrenceStatus = () => root.find(node => node.props.role === 'status');
+    expect(occurrenceStatus()).toBeDefined();
+
+    revision.value = 2;
+    await nextTick();
+
+    expect(hide().props.disabled).toBe(true);
+    expect(occurrenceStatus()).toBeUndefined();
+    hide().fire('onClick');
+    expect(onHide).not.toHaveBeenCalled();
   } finally {
     app.unmount();
   }
