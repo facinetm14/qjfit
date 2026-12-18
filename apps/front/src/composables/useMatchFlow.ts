@@ -1,6 +1,5 @@
 import { computed, ref } from 'vue';
-import { POOL_STATS } from '../data/jobs.fixture.js';
-import type { MatchedJob, PoolStats } from '../types/job.js';
+import type { MatchedJob } from '../types/job.js';
 import type { ApiMatchTicket, ApiScoringReport } from '../types/match-api.js';
 import { fetchCvPreview, fetchMatchTicket, submitCvMatch } from '../utils/match-api-client.js';
 import { toMatchedJob } from '../utils/map-scored-job.js';
@@ -11,6 +10,7 @@ import { validateCvFile } from '../utils/validate-cv-file.js';
 export type FlowPanel = 'upload' | 'scanning' | 'results' | 'limited' | 'error';
 
 const POLL_INTERVAL_MS = 2000;
+const DAILY_ATTEMPTS = 2;
 // Match tickets live for minutes, not hours (ADR 0016 §4) — bail out well
 // before that TTL rather than polling a ticket that's already expired.
 const MAX_POLL_ATTEMPTS = 90;
@@ -19,12 +19,13 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
+export function createMatchFlow() {
   const panel = ref<FlowPanel>('upload');
   // Optimistic default shown before the first real request — the server is
   // the only source of truth for the actual count (IP+day, in Redis) and
   // corrects this as soon as a request resolves.
-  const checksLeft = ref(2);
+  const checksLeft = ref(DAILY_ATTEMPTS);
+  const quotaKnown = ref(false);
   const selectedFile = ref<File | null>(null);
   const fileError = ref<string | null>(null);
   const isPreviewOpen = ref(false);
@@ -42,8 +43,7 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
   const resetAt = ref<Date | null>(null);
   const errorMessage = ref<string | null>(null);
 
-  type PreviewLoad = { readonly file: File; readonly promise: Promise<void> };
-  let previewLoad: PreviewLoad | null = null;
+  let previewLoad: ReturnType<typeof fetchCvPreview> | null = null;
 
   function clearPreview() {
     isPreviewOpen.value = false;
@@ -60,18 +60,6 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     clearPreview();
   }
 
-  async function loadPreview(file: File): Promise<void> {
-    const result = await fetchCvPreview(file);
-    // Ignore a response that arrived after the visitor picked another file.
-    if (selectedFile.value !== file) return;
-    if (result.kind === 'ok') {
-      // Textarea selection offsets use LF even when the source uses CRLF or CR.
-      originalMarkdown.value = result.markdown.replace(/\r\n?/g, '\n');
-    } else {
-      previewError.value = result.message;
-    }
-  }
-
   async function togglePreview() {
     if (isPreviewOpen.value) {
       isPreviewOpen.value = false;
@@ -82,6 +70,12 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     if (!file || !validateCvFile(file).valid) return;
 
     isPreviewOpen.value = true;
+    await preparePreview();
+  }
+
+  async function preparePreview() {
+    const file = selectedFile.value;
+    if (!file || fileError.value) return;
     previewError.value = null;
 
     // The previewed markdown is cached for the currently selected file so
@@ -91,23 +85,35 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     // A close/reopen while the first parse is still in flight must join the
     // existing request instead of starting a duplicate PDF/DOCX parse.
     if (previewLoad) {
-      await previewLoad.promise;
+      await previewLoad;
       return;
     }
 
     isPreviewLoading.value = true;
-    const load: PreviewLoad = { file, promise: loadPreview(file) };
+    const load = fetchCvPreview(file);
     previewLoad = load;
     try {
-      await load.promise;
+      const result = await load;
+      // A removed or replaced CV may still have an outstanding request.
+      if (previewLoad !== load) return;
+      if (result.kind === 'ok') {
+        // Textarea selection offsets use LF even when the source uses CRLF or CR.
+        originalMarkdown.value = result.markdown.replace(/\r\n?/g, '\n');
+      } else {
+        previewError.value = result.message;
+      }
     } finally {
       if (previewLoad === load) {
         previewLoad = null;
-      }
-      if (selectedFile.value === file) {
         isPreviewLoading.value = false;
       }
     }
+  }
+
+  function editPreviewText(markdown: string) {
+    // Hidden passage offsets belong to the current draft.
+    if (originalMarkdown.value === null || hiddenPassages.value.length) return;
+    originalMarkdown.value = markdown.replace(/\r\n?/g, '\n');
   }
 
   function hidePreviewPassage(selection: TextRange) {
@@ -145,8 +151,10 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
   }
 
   async function runCheck() {
+    if (panel.value === 'scanning' || isPreviewLoading.value) return;
     const file = selectedFile.value;
     if (!file) return;
+    if (previewMarkdown.value !== null && !previewMarkdown.value.trim()) return;
 
     const validation = validateCvFile(file);
     if (!validation.valid) {
@@ -167,6 +175,7 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
         }
         resetAt.value = new Date(submission.response.resetAt);
         checksLeft.value = 0;
+        quotaKnown.value = true;
         panel.value = 'limited';
         return;
       }
@@ -175,7 +184,9 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
         throw new Error(submission.message);
       }
 
+      resetAt.value = null;
       checksLeft.value = submission.response.remaining;
+      quotaKnown.value = true;
 
       const ticket = await pollTicket(submission.response.ticketId);
       if (ticket.remaining !== undefined) {
@@ -193,7 +204,18 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     } catch (error) {
       errorMessage.value = error instanceof Error ? error.message : 'Something went wrong. Please try again.';
       panel.value = 'error';
+    } finally {
+      selectedFile.value = null;
+      clearPreview();
     }
+  }
+
+  function onQuotaReset() {
+    if (!resetAt.value || resetAt.value.getTime() > Date.now()) return;
+    resetAt.value = null;
+    checksLeft.value = DAILY_ATTEMPTS;
+    quotaKnown.value = false;
+    if (panel.value === 'limited') panel.value = 'upload';
   }
 
   function reset() {
@@ -210,6 +232,7 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
   return {
     panel,
     checksLeft,
+    quotaKnown,
     selectedFile,
     fileError,
     isPreviewOpen,
@@ -222,12 +245,14 @@ export function createMatchFlow(poolStats: PoolStats = POOL_STATS) {
     attemptReturned,
     resetAt,
     errorMessage,
-    poolStats,
     selectFile,
     togglePreview,
+    preparePreview,
+    editPreviewText,
     hidePreviewPassage,
     restorePreviewPassage,
     runCheck,
+    onQuotaReset,
     reset
   };
 }

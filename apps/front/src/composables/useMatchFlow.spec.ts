@@ -170,6 +170,45 @@ describe('createMatchFlow', () => {
     expect(flow.previewMarkdown.value).toBe('Adresse : Rue des Lilas\nStage : ');
   });
 
+  it('submits edited Markdown and drops CV state after the match resolves', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ markdown: 'Backend engineer\r\nPython' }))
+      .mockResolvedValueOnce(Response.json({ error: 'Stop after submission' }, { status: 400 }));
+    vi.stubGlobal('fetch', fetch);
+    const flow = createMatchFlow();
+    flow.selectFile(pdfFile());
+    await flow.preparePreview();
+
+    flow.editPreviewText('Backend engineer\r\nPython and PostgreSQL');
+    await flow.runCheck();
+
+    expect(fetch).toHaveBeenLastCalledWith('/api/match', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      body: 'Backend engineer\nPython and PostgreSQL'
+    });
+    expect(flow.selectedFile.value).toBeNull();
+    expect(flow.previewMarkdown.value).toBeNull();
+  });
+
+  it('keeps hidden passages restorable while drafting and accepts edits after restoration', async () => {
+    vi.spyOn(matchApiClient, 'fetchCvPreview').mockResolvedValueOnce({
+      kind: 'ok', markdown: 'Backend engineer\nParis'
+    });
+    const flow = createMatchFlow();
+    flow.selectFile(pdfFile());
+    await flow.preparePreview();
+    flow.hidePreviewPassage({ start: 17, end: 22 });
+
+    flow.editPreviewText('Unexpected edit');
+    expect(flow.previewMarkdown.value).toBe('Backend engineer\n');
+    flow.restorePreviewPassage(flow.hiddenPassages.value[0]!.id);
+    expect(flow.previewMarkdown.value).toBe('Backend engineer\nParis');
+
+    flow.editPreviewText('Backend engineer\nLyon');
+    expect(flow.previewMarkdown.value).toBe('Backend engineer\nLyon');
+  });
+
   it('clears a stale preview when a different file is selected', async () => {
     const previewSpy = vi
       .spyOn(matchApiClient, 'fetchCvPreview')
@@ -236,6 +275,30 @@ describe('createMatchFlow', () => {
     expect(flow.previewMarkdown.value).toBe('## EXPERIENCE');
     expect(flow.isPreviewLoading.value).toBe(false);
     expect(previewSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a previous preview after the same file is reselected', async () => {
+    let resolveOld: (result: FetchCvPreviewResult) => void = () => {};
+    let resolveCurrent: (result: FetchCvPreviewResult) => void = () => {};
+    vi.spyOn(matchApiClient, 'fetchCvPreview')
+      .mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }))
+      .mockImplementationOnce(() => new Promise(resolve => { resolveCurrent = resolve; }));
+    const flow = createMatchFlow();
+    const file = pdfFile();
+    flow.selectFile(file);
+    const oldPreview = flow.preparePreview();
+    flow.selectFile(file);
+    const currentPreview = flow.preparePreview();
+
+    resolveOld({ kind: 'ok', markdown: 'Previous selection' });
+    await oldPreview;
+    expect(flow.previewMarkdown.value).toBeNull();
+    expect(flow.isPreviewLoading.value).toBe(true);
+
+    resolveCurrent({ kind: 'ok', markdown: 'Current selection' });
+    await currentPreview;
+    expect(flow.previewMarkdown.value).toBe('Current selection');
+    expect(flow.isPreviewLoading.value).toBe(false);
   });
 
   it('polls the ticket until it completes, then renders ranked results and updates the remaining count', async () => {
@@ -305,6 +368,27 @@ describe('createMatchFlow', () => {
     expect(flow.panel.value).toBe('error');
     expect(flow.errorMessage.value).toBe(response.error);
     expect(flow.checksLeft.value).toBe(2);
+    expect(flow.resetAt.value).toBeNull();
+  });
+
+  it('clears the limited screen at its server-provided quota reset time', async () => {
+    vi.setSystemTime(new Date('2026-07-24T23:59:00Z'));
+    vi.spyOn(matchApiClient, 'submitCvMatch').mockResolvedValueOnce({
+      kind: 'rate-limited',
+      response: { error: 'Too many requests today.', resetAt: '2026-07-25T00:00:00Z' }
+    });
+    const flow = createMatchFlow();
+    flow.selectFile(pdfFile());
+    await flow.runCheck();
+
+    flow.onQuotaReset();
+    expect(flow.panel.value).toBe('limited');
+    expect(flow.quotaKnown.value).toBe(true);
+
+    vi.advanceTimersByTime(60_000);
+    flow.onQuotaReset();
+    expect(flow.panel.value).toBe('upload');
+    expect(flow.quotaKnown.value).toBe(false);
     expect(flow.resetAt.value).toBeNull();
   });
 

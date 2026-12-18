@@ -39,6 +39,8 @@ export interface MatchedJob {
   readonly score: number;
   readonly rankingScore?: number;
   readonly daysAgo: number;
+  readonly publishedAt?: string;
+  readonly citation?: string;
   readonly summary: string;
   readonly reasons: readonly string[];
   readonly gaps: readonly string[];
@@ -76,15 +78,6 @@ const RECENCY_WINDOW_LABELS: Record<RecencyWindow, string> = {
 
 export function recencyWindowLabel(window: RecencyWindow): string {
   return RECENCY_WINDOW_LABELS[window];
-}
-
-export interface PoolStats {
-  readonly total: number;
-  readonly refreshedHoursAgo: number;
-  readonly bySource: ReadonlyArray<{
-    readonly source: JobSource;
-    readonly count: number;
-  }>;
 }
 
 // PRD-mandated tiers (§3.5): green >=75, amber 50-74, red <50 — see docs/design/README.md

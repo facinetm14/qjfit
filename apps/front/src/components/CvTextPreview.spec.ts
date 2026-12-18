@@ -1,59 +1,51 @@
 // @vitest-environment vue-client-renderer
-import { createRenderer, nextTick } from 'vue';
+import { nextTick } from 'vue';
 import { expect, it, vi } from 'vitest';
 import CvTextPreview from './CvTextPreview.vue';
+import { renderer, TestNode } from '../../test/vue-client-renderer.js';
+import type { HiddenPassage } from '../utils/cv-preview.js';
 
-class TestNode {
-  parent: TestNode | null = null;
-  children: TestNode[] = [];
-  props: Record<string, unknown> = {};
-  text = '';
-  selectionStart = 0;
-  selectionEnd = 0;
-
-  constructor(readonly tag: string) {}
-
-  fire(handler: string) {
-    const callback = this.props[handler] as ((event: { currentTarget: TestNode }) => void) | undefined;
-    callback?.({ currentTarget: this });
-  }
-}
-
-const renderer = createRenderer<TestNode, TestNode>({
-  createElement: tag => new TestNode(tag),
-  createText: () => new TestNode('#text'),
-  createComment: () => new TestNode('#comment'),
-  insert(node, parent, anchor) {
-    parent.children.splice(anchor ? parent.children.indexOf(anchor) : parent.children.length, 0, node);
-    node.parent = parent;
-  },
-  remove(node) {
-    const siblings = node.parent?.children;
-    if (siblings) siblings.splice(siblings.indexOf(node), 1);
-    node.parent = null;
-  },
-  parentNode: node => node.parent,
-  nextSibling: node => node.parent?.children[node.parent.children.indexOf(node) + 1] ?? null,
-  setText: (node, text) => { node.text = text; },
-  setElementText: (node, text) => { node.text = text; },
-  patchProp: (node, prop, _previous, value) => { node.props[prop] = value; }
-});
-
-function mountPreview() {
+function mountPreview(hiddenPassages: readonly HiddenPassage[] = []) {
   const root = new TestNode('#root');
   const onHide = vi.fn();
+  const onEdit = vi.fn();
   const app = renderer.createApp(CvTextPreview, {
     markdown: 'Paris, Lyon',
-    hiddenPassages: [],
-    onHide
+    hiddenPassages,
+    onHide,
+    onEdit
   });
   app.mount(root);
   const textarea = root.children.find(node => node.tag === 'textarea')!;
   const hide = root.children.find(node => node.tag === 'button')!;
   textarea.selectionEnd = 5;
   textarea.fire('onSelect');
-  return { app, textarea, hide, onHide };
+  return { app, textarea, hide, onHide, onEdit };
 }
+
+it('emits the edited CV text from the textarea', () => {
+  const { app, textarea, onEdit } = mountPreview();
+  try {
+    textarea.value = 'Lyon, France';
+    textarea.fire('onInput');
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith('Lyon, France');
+  } finally {
+    app.unmount();
+  }
+});
+
+it('makes the textarea read-only while hidden passages can be restored', () => {
+  const { app, textarea, onEdit } = mountPreview([
+    { id: 12, text: 'Paris', ranges: [{ start: 12, end: 17 }] }
+  ]);
+  try {
+    expect(textarea.props.readonly).toBe(true);
+    textarea.fire('onInput');
+    expect(onEdit).not.toHaveBeenCalled();
+  } finally {
+    app.unmount();
+  }
+});
 
 it.each(['onClick', 'onKeyup', 'onSelectionchange'])('disables Hide selection when %s collapses the selection', async (handler) => {
   const { app, textarea, hide } = mountPreview();

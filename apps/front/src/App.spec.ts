@@ -44,6 +44,7 @@ async function renderMatch(ticket: ApiMatchTicket): Promise<string> {
   const flow = useMatchFlow();
   flow.selectFile(new File(['%PDF-1.4 fake CV'], 'cv.pdf', { type: 'application/pdf' }));
   await flow.runCheck();
+  vi.stubGlobal('window', { location: { hash: flow.panel.value === 'error' ? '#erreur' : '#classement' } });
   return renderToString(createSSRApp(App));
 }
 
@@ -51,9 +52,38 @@ describe('match outcomes shown to the visitor', () => {
   afterEach(() => {
     useMatchFlow().reset();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
-  it('invites the visitor to adjust the criteria when no offers were sent and shows the preserved quota', async () => {
+  it('renders the fictional ranking without making any requests', async () => {
+    vi.stubGlobal('window', { location: { hash: '#exemple' } });
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+
+    const html = await renderToString(createSSRApp(App));
+
+    expect(html).toContain('Exemple de classement');
+    expect(html).toContain('Atelier Sillage');
+    expect(html).toContain('Consulter le CV fictif');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('orders real cards by ranking score and shows their match scores', async () => {
+    const [first, second] = evaluatedOffers(2);
+    const html = await renderMatch({
+      id: ticketId,
+      status: 'completed',
+      createdAt,
+      results: [
+        { ...first!, score: 91, rankingScore: 80 },
+        { ...second!, score: 87, rankingScore: 82 }
+      ]
+    });
+
+    expect(html).toMatch(/87<small>\/100<\/small>.*Offre 1.*91<small>\/100<\/small>.*Offre 0/s);
+  });
+
+  it('invites the visitor to review the CV when no offers were sent and shows the preserved quota', async () => {
     const html = await renderMatch({
       id: ticketId,
       status: 'completed',
@@ -64,11 +94,11 @@ describe('match outcomes shown to the visitor', () => {
     });
 
     expect(html).toContain('Aucune offre envoyée');
-    expect(html).toContain('Ajustez vos critères');
+    expect(html).toContain('Vérifiez le poste et la mobilité');
     expect(html).toContain('Votre essai est conservé.');
     expect(html).toContain('Revenir au dépôt du CV');
-    expect(html).toContain('2 CHECKS LEFT TODAY');
-    expect(html).not.toContain('Sort results');
+    expect(html).toContain('2 essais disponibles');
+    expect(html).not.toContain('Trier par');
   });
 
   it('displays the provider outage and the restored quota when no evaluation was usable', async () => {
@@ -82,7 +112,7 @@ describe('match outcomes shown to the visitor', () => {
 
     expect(html).toContain('The scoring provider is unavailable.');
     expect(html).toContain('Votre essai vous a été rendu.');
-    expect(html).toContain('2 CHECKS LEFT TODAY');
+    expect(html).toContain('2 essais disponibles');
   });
 
   it.each([
@@ -108,12 +138,12 @@ describe('match outcomes shown to the visitor', () => {
     for (const line of reportLines) {
       expect(html).toContain(line);
     }
-    expect(html.match(/<article\b/g)).toHaveLength(report.evaluated);
-    expect(html).toContain('1 CHECK LEFT TODAY');
+    expect(html.match(/<details class="offer"/g)).toHaveLength(report.evaluated);
+    expect(html).toContain('1 essai disponible');
   });
 });
 
-it('shows the editable preview controls and keeps hidden text outside the analysis text', async () => {
+it('shows the redaction controls and keeps hidden text outside the analysis textarea', async () => {
   const flow = useMatchFlow();
   vi.spyOn(matchApi, 'fetchCvPreview').mockResolvedValueOnce({
     kind: 'ok', markdown: 'Ingénieure\nAdresse : Lyon'
@@ -123,13 +153,15 @@ it('shows the editable preview controls and keeps hidden text outside the analys
     await flow.togglePreview();
     flow.hidePreviewPassage({ start: 10, end: 25 });
 
+    vi.stubGlobal('window', { location: { hash: '#preparer' } });
     const html = await renderToString(createSSRApp(App));
     expect(html).toMatch(/<textarea[^>]*>Ingénieure<\/textarea>/);
-    expect(html).toContain('Hide selection');
-    expect(html).toContain('Hidden passages (1)');
-    expect(html).toContain('Restore');
+    expect(html).toContain('Masquer la sélection');
+    expect(html).toContain('Passages masqués (1)');
+    expect(html).toContain('Restaurer');
   } finally {
     flow.reset();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   }
 });

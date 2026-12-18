@@ -1,33 +1,35 @@
-import { onUnmounted, ref } from 'vue';
+import { onScopeDispose, ref } from 'vue';
 import { formatCountdown, msUntil } from '../utils/countdown.js';
 
 const TICK_INTERVAL_MS = 30_000;
 
-export function useCountdown() {
+export function useCountdown(locale: 'en' | 'fr' = 'en', onElapsed?: () => void) {
   const label = ref('—');
-  let timer: ReturnType<typeof setInterval> | null = null;
-  let target: Date | null = null;
-
-  function tick() {
-    if (!target) return;
-    label.value = formatCountdown(msUntil(target, new Date()));
-  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
   function start(resetAt: Date) {
-    target = resetAt;
-    tick();
     stop();
-    timer = setInterval(tick, TICK_INTERVAL_MS);
+
+    function tick() {
+      const remaining = msUntil(resetAt, new Date());
+      label.value = formatCountdown(remaining, locale);
+      if (remaining > 0) {
+        timer = setTimeout(tick, Math.min(remaining, TICK_INTERVAL_MS));
+      } else {
+        timer = undefined;
+        onElapsed?.();
+      }
+    }
+
+    tick();
   }
 
   function stop() {
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
-    }
+    clearTimeout(timer);
+    timer = undefined;
   }
 
-  onUnmounted(stop);
+  onScopeDispose(stop, true);
 
   return { label, start, stop };
 }
