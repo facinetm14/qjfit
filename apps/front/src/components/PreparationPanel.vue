@@ -4,18 +4,27 @@
     <h1>Préparer l’analyse</h1>
     <p class="hint">Vérifiez le texte extrait de votre CV avant de lancer l’analyse.</p>
     <div class="row selected">
-      <b>{{ filename }}</b>
-      <button class="link" type="button" @click="$emit('remove')">Retirer le CV</button>
+      <b>CV retenu : {{ filename }}</b>
+      <div>
+        <button class="link" type="button" @click="replacementInput?.click()">Remplacer le CV</button>
+        <button class="link" type="button" @click="$emit('remove')">Retirer le CV</button>
+      </div>
+      <input ref="replacementInput" hidden type="file" accept=".pdf,.docx" @change="pickReplacement">
     </div>
-    <p v-if="loading" class="hint" role="status">Lecture du CV…</p>
+    <p v-if="loading" class="hint" role="status">{{ replacing ? 'Lecture du nouveau CV…' : 'Lecture du CV…' }}</p>
+    <p v-if="replacementError" class="err" role="alert">{{ replacementError }} CV conservé : {{ filename }}.</p>
+    <p v-if="reviewReplacement" class="hint" role="status">
+      Les masquages du précédent CV ne s’appliquent pas au nouveau. Vérifiez le texte avant de lancer l’analyse.
+    </p>
     <div v-if="error" role="alert" class="err">
       {{ error }}
-      <button class="link" type="button" @click="$emit('retry')">Réessayer</button>
+      <button class="link" type="button" @click="$emit('retry')" :disabled="loading">Réessayer</button>
     </div>
     <form @submit.prevent="submit">
       <details v-if="markdown !== null">
         <summary>Voir le texte qui sera envoyé</summary>
         <CvTextPreview
+          :key="cvRevision ?? 0"
           :markdown="markdown"
           :hidden-passages="hiddenPassages"
           @edit="$emit('edit', $event)"
@@ -72,14 +81,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, useId } from 'vue';
+import { computed, ref, useId } from 'vue';
 import CvTextPreview from './CvTextPreview.vue';
 import type { SearchCriteria } from '../types/search-criteria.js';
 import type { HiddenPassage, TextRange } from '../utils/cv-preview.js';
 
 interface Props {
   filename: string;
+  cvRevision?: number;
   loading: boolean;
+  replacing?: boolean;
+  replacementError?: string | null;
+  reviewReplacement?: boolean;
   markdown: string | null;
   detectedRole?: string | null;
   error: string | null;
@@ -88,10 +101,18 @@ interface Props {
 
 const props = defineProps<Props>();
 const emit = defineEmits<{
-  remove: []; retry: []; submit: [SearchCriteria]; edit: [string]; hide: [TextRange]; restore: [number];
+  remove: []; replace: [File]; retry: []; submit: [SearchCriteria]; edit: [string]; hide: [TextRange]; restore: [number];
 }>();
 const criteria = defineModel<SearchCriteria>('criteria', { default: () => ({}) });
 const salaryHelpId = useId();
+const replacementInput = ref<HTMLInputElement | null>(null);
+
+function pickReplacement(event: Event) {
+  const input = event.currentTarget as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file) emit('replace', file);
+  input.value = '';
+}
 const canSubmit = computed(() => !props.loading && Boolean(props.markdown?.trim()));
 const canSubmitFile = computed(() => !props.loading && props.markdown === null && Boolean(props.error));
 const visibleRole = computed(() => criteria.value.targetRole ?? props.detectedRole?.trim().slice(0, 160) ?? '');
