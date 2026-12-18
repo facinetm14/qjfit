@@ -30,6 +30,9 @@ describe("backend role from positive application duties", () => {
     ["Backend Engineer", "Disponibilité SaaS", "Diagnostiquer les requêtes PostgreSQL lentes d’une application Django."],
     ["Backend Engineer", "Mission mixte", "Développer une API REST et maintenir les pipelines CI/CD."],
     ["Backend Engineer", "Ingénierie produit", "Vous ne ferez pas uniquement du QA. Fiabiliser les services backend et développer des API REST."],
+    ["Backend Engineer", "Backend Engineer", "Missions : Vous développerez des API REST en Node.js et TypeScript."],
+    ["Backend Engineer", "Développement produit", "Vous développez des API REST fournisseurs et vous maintiendrez les endpoints HTTP."],
+    ["Backend Engineer", "Backend Engineer", "Vous maintiendrez des services backend Rust."],
     ["Backend Engineer", "Identité clients", "Implémenter des jetons de session et l’authentification côté serveur."],
     ["Backend Engineer", "Intégrations partenaires", "Intégrer des API SOAP partenaires et gérer les erreurs côté serveur."],
   ])("admits a positive duty for %s / %s", async (target, title, description) => {
