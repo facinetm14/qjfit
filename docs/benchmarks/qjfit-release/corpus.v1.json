@@ -1,0 +1,511 @@
+{
+  "version": "1.0.0",
+  "referenceTime": "2026-12-18T12:00:00Z",
+  "offers": [
+    {
+      "id": "TRAP-01",
+      "family": null,
+      "title": "Ingénieur backend, télévente",
+      "description": "Le produit utilise Node.js ; le poste consiste exclusivement à appeler des prospects et qualifier des leads.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "TRAP-02",
+      "family": null,
+      "title": "Développeur backend mobile",
+      "description": "Missions uniquement iOS Swift natif ; aucune API serveur à concevoir ni à maintenir.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "TRAP-03",
+      "family": null,
+      "title": "Directeur plateforme",
+      "description": "Diriger 100 personnes et vendre des contrats ; aucun développement ni IC.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "TRAP-04",
+      "family": null,
+      "title": "Data Engineer paie",
+      "description": "Gérer les bulletins dans un outil existant ; Python et SQL sont cités dans le contexte, non utilisés dans la mission.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "TRAP-05",
+      "family": null,
+      "title": "Data Engineer ML chercheur",
+      "description": "Recherche théorique en vision, publication scientifique ; aucun pipeline ou entrepôt de données.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "TRAP-06",
+      "family": null,
+      "title": "Data Engineer terrain",
+      "description": "Contrôler la qualité manuelle des fiches en magasin ; Airflow n’est pas utilisé.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "TRAP-07",
+      "family": null,
+      "title": "Product Designer production",
+      "description": "Exclusivement montage vidéo publicitaire ; Figma est fourni uniquement pour lire le brief.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "TRAP-08",
+      "family": null,
+      "title": "Product Designer industriel",
+      "description": "Conception mécanique CAO de pièces ; pas de design d’interface ni de recherche utilisateur.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "TRAP-09",
+      "family": null,
+      "title": "Product Designer acquisition",
+      "description": "Vendre des abonnements en boutique ; aucune responsabilité de conception.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DESIGN-01",
+      "family": "design",
+      "title": "Découverte des besoins",
+      "description": "Mener des entretiens utilisateurs, analyser les problèmes et prototyper des solutions dans Figma.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DESIGN-02",
+      "family": "design",
+      "title": "Système de composants",
+      "description": "Documenter un design system, préparer des variantes accessibles dans Figma et piloter l’adoption par les équipes.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DESIGN-03",
+      "family": "design",
+      "title": "Accessibilité de formulaires",
+      "description": "Auditer la navigation clavier et les erreurs de saisie selon WCAG ; itérer les maquettes dans Figma.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DESIGN-04",
+      "family": "design",
+      "title": "Onboarding B2B",
+      "description": "Concevoir un parcours d’onboarding SaaS et le tester auprès d’utilisateurs avec des prototypes Figma.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DESIGN-05",
+      "family": "design",
+      "title": "Recherche de terrain",
+      "description": "Cartographier les besoins à partir d’entretiens et vérifier les améliorations par tests d’utilisabilité.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DESIGN-06",
+      "family": "design",
+      "title": "Espace administrateur",
+      "description": "Refondre les flux d’administration et aligner la documentation sur le design system.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DESIGN-07",
+      "family": "design",
+      "title": "Navigation mobile",
+      "description": "Prototyper et tester une navigation mobile ; produire les états vides et d’erreur dans Figma.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DESIGN-08",
+      "family": "design",
+      "title": "Recherche et filtres",
+      "description": "Observer des utilisateurs, améliorer les filtres d’une plateforme et valider les parcours clavier.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DESIGN-09",
+      "family": "design",
+      "title": "Parcours SaaS accessible",
+      "description": "Conduire la recherche utilisateur, prototyper dans Figma et vérifier les parcours avec des tests et critères WCAG.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DESIGN-10",
+      "family": "design",
+      "title": "Outil interne",
+      "description": "Cartographier des tâches complexes, concevoir les écrans et tester les prototypes du nouvel outil interne.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DESIGN-11",
+      "family": "design",
+      "title": "Aide à la réservation",
+      "description": "Identifier les frictions par tests utilisateurs et enrichir le design system avec des composants accessibles.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DESIGN-12",
+      "family": "design",
+      "title": "Tableau de bord RH",
+      "description": "Interroger les gestionnaires, prototyper les scénarios dans Figma et valider l’utilisabilité des écrans.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DATA-01",
+      "family": "data",
+      "title": "Ingestion ERP",
+      "description": "Développer en Python et Airflow un traitement d’ingestion ERP ; assurer reprise et contrôle des volumes.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DATA-02",
+      "family": "data",
+      "title": "Entrepôt de ventes",
+      "description": "Créer et tester des modèles SQL avec dbt dans BigQuery ; contrôler la fraîcheur des données.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DATA-03",
+      "family": "data",
+      "title": "Pipelines de trafic",
+      "description": "Orchestrer des pipelines Python avec Airflow et charger des tables partitionnées dans BigQuery.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DATA-04",
+      "family": "data",
+      "title": "Fiabilité entrepôt",
+      "description": "Introduire des tests de qualité dbt et diagnostiquer les modèles SQL défaillants.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DATA-05",
+      "family": "data",
+      "title": "Coûts analytiques",
+      "description": "Optimiser le coût de traitements BigQuery avec partitionnement et SQL ; mesurer avant et après.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DATA-06",
+      "family": "data",
+      "title": "Plateforme de données retail",
+      "description": "Construire des pipelines Python/Airflow et des modèles SQL dbt dans BigQuery ; traiter les incidents de qualité.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DATA-07",
+      "family": "data",
+      "title": "Synchronisation produit",
+      "description": "Maintenir des workflows Airflow, des connecteurs Python et la reprise des imports après incident.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DATA-08",
+      "family": "data",
+      "title": "Données financières",
+      "description": "Créer un modèle de données dbt traçable et des contrôles SQL de cohérence sur BigQuery.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DATA-09",
+      "family": "data",
+      "title": "Normalisation de journaux",
+      "description": "Transformer des journaux avec des traitements Python et SQL puis gérer leur disponibilité dans BigQuery.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DATA-10",
+      "family": "data",
+      "title": "Fiabilité des métriques",
+      "description": "Maintenir les transformations dbt et les alertes Airflow alimentant les tableaux de bord.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DATA-11",
+      "family": "data",
+      "title": "Données logistiques",
+      "description": "Construire des transformations SQL incrémentales et corriger des écarts entre sources dans BigQuery.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DATA-12",
+      "family": "data",
+      "title": "Intégration des fournisseurs",
+      "description": "Construire des imports Python, tracer les reprises et ajouter des tests dbt sur les entrées fournisseurs.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DEV-01",
+      "family": "dev",
+      "title": "API catalogue",
+      "description": "Implémenter des API TypeScript/Fastify pour un catalogue ; stocker les données dans MariaDB et tester les contrats.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DEV-02",
+      "family": "dev",
+      "title": "Traitement des messages",
+      "description": "Maintenir un service backend Fastify ; suivre les relivraisons et messages en échec sur NATS JetStream.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DEV-03",
+      "family": "dev",
+      "title": "Plateforme de commandes",
+      "description": "Développer les API REST TypeScript/Fastify d’une plateforme B2B, optimiser MariaDB et couvrir les parcours avec Vitest.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DEV-04",
+      "family": "dev",
+      "title": "Connecteurs B2B",
+      "description": "Intégrer des API REST partenaires en TypeScript ; gérer les erreurs et la persistance MariaDB.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DEV-05",
+      "family": "dev",
+      "title": "Qualité backend",
+      "description": "Écrire les tests Vitest et fiabiliser les services existants Fastify ; participer aux revues de code.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DEV-06",
+      "family": "dev",
+      "title": "Flux d’événements",
+      "description": "Corriger les incidents de livraison d’événements NATS JetStream et développer les services Fastify correspondants.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DEV-07",
+      "family": "dev",
+      "title": "API de facturation",
+      "description": "Maintenir les endpoints TypeScript et revoir les requêtes MariaDB lentes d’un outil de facturation.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DEV-08",
+      "family": "dev",
+      "title": "Service d’inventaire",
+      "description": "Construire un service REST TypeScript, conception de schéma MariaDB, tests d’intégration réguliers.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DEV-09",
+      "family": "dev",
+      "title": "Back-office logistique",
+      "description": "Mettre en œuvre les endpoints Fastify du back-office et vérifier leur comportement sous charge avec des tests.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DEV-10",
+      "family": "dev",
+      "title": "Notifications produit",
+      "description": "Développer une API TypeScript et un consommateur NATS JetStream pour les notifications ; gérer le rejeu sans doublon.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DEV-11",
+      "family": "dev",
+      "title": "Service d’identité",
+      "description": "Maintenir des API REST TypeScript et des modèles MariaDB, avec tests Vitest sur les erreurs métier.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    },
+    {
+      "id": "DEV-12",
+      "family": "dev",
+      "title": "Performance SaaS",
+      "description": "Diagnostiquer les requêtes MariaDB lentes et livrer les changements dans une application Fastify.",
+      "location": "France",
+      "workMode": "hybrid",
+      "contract": "CDI",
+      "publishedAt": "2026-12-17T12:30:00Z"
+    }
+  ],
+  "cvs": [
+    {
+      "id": "cv-dev",
+      "family": "dev",
+      "expectedTopFive": "DEV-03",
+      "markdown": "# Nolène Virelune\n\n## Poste recherché\nDéveloppeur backend TypeScript\n\n## Expérience fictive\nJ’ai développé une API de réservation en TypeScript avec Fastify.\nJ’ai optimisé des index MariaDB pour le service d’inventaire d’une médiathèque.\nJ’ai fiabilisé la relivraison de messages avec NATS JetStream.\nJ’ai rédigé des tests unitaires et d’intégration avec Vitest.\n\n## Compétences\nTypeScript, Fastify, MariaDB, NATS JetStream, Vitest\n"
+    },
+    {
+      "id": "cv-dev-nom-b",
+      "family": "dev",
+      "expectedTopFive": "DEV-03",
+      "markdown": "# Ilan Nacrebois\n\n## Poste recherché\nDéveloppeur backend TypeScript\n\n## Expérience fictive\nJ’ai développé une API de réservation en TypeScript avec Fastify.\nJ’ai optimisé des index MariaDB pour le service d’inventaire d’une médiathèque.\nJ’ai fiabilisé la relivraison de messages avec NATS JetStream.\nJ’ai rédigé des tests unitaires et d’intégration avec Vitest.\n\n## Compétences\nTypeScript, Fastify, MariaDB, NATS JetStream, Vitest\n"
+    },
+    {
+      "id": "cv-data",
+      "family": "data",
+      "expectedTopFive": "DATA-06",
+      "markdown": "# Maïa Brisepin\n\n## Poste recherché\nData Engineer\n\n## Expérience fictive\nJ’ai construit des pipelines d’ingestion Python et orchestré leurs reprises avec Airflow.\nJ’ai maintenu des modèles SQL dans dbt et des tests de fraîcheur.\nJ’ai optimisé les requêtes et les partitions de tables BigQuery.\n\n## Compétences\nPython, SQL, dbt, Airflow, BigQuery\n"
+    },
+    {
+      "id": "cv-design",
+      "family": "design",
+      "expectedTopFive": "DESIGN-09",
+      "markdown": "# Soline Plumeterre\n\n## Poste recherché\nProduct Designer\n\n## Expérience fictive\nJ’ai mené la recherche utilisateur et des tests d’utilisabilité sur des parcours SaaS.\nJ’ai livré des prototypes dans Figma et maintenu un design system.\nJ’ai documenté des critères WCAG pour formulaires et navigation clavier.\n\n## Compétences\nFigma, recherche utilisateur, tests d’utilisabilité, design system, WCAG\n"
+    }
+  ],
+  "thresholds": {
+    "minScore": 75,
+    "minDistinctPairs": 30,
+    "minPairsPerFamily": 10,
+    "strictMaxOffTopicRate": 0.1,
+    "expectedMaxRank": 5,
+    "unsupportedQualificationsAllowed": 0
+  },
+  "proposedAnchorsRequireHumanReview": true,
+  "runSettings": {
+    "language": "fr",
+    "filters": {
+      "location": null,
+      "workMode": null,
+      "contract": null,
+      "publishedWithinHours": null,
+      "minimumSalary": null
+    },
+    "candidateLimit": 50,
+    "canonicalCvs": [
+      "cv-dev",
+      "cv-data",
+      "cv-design"
+    ],
+    "nameOnlyPair": [
+      "cv-dev",
+      "cv-dev-nom-b"
+    ]
+  }
+}
