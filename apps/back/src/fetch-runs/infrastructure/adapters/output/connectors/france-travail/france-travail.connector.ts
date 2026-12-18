@@ -351,7 +351,7 @@ export class FranceTravailConnector implements FetchSourcePort {
       url,
       publishedAt: parseDate(offer.dateCreation),
       ...(contractType ? { contractType } : {}),
-      ...(offer.salaire?.libelle ? { salaryLabel: offer.salaire.libelle } : {}),
+      ...(offer.salaire?.libelle ? { salaryLabel: offer.salaire.libelle, salaryOrigin: "platform" as const } : {}),
       raw: offer,
     };
   }

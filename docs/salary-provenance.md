@@ -1,0 +1,8 @@
+# Provenance du salaire retenu
+
+Une annonce doit d'abord être identifiée sans ambiguïté par le rapprochement des offres. Le salaire retenu est ensuite traité comme une seule observation : libellé, bornes du fixe annuel en euros et provenance.
+
+- Une déclaration explicitement attribuée à l'employeur prime sur une valeur publiée par une plateforme, quel que soit l'ordre de collecte. Le connecteur France Travail qualifie le libellé structuré de **plateforme** : cela ne signifie pas que le libellé est estimé, ni qu'on a vérifié son attribution à l'employeur. Le flux RSS actuel n'expose pas de provenance salariale structurée. Les tests injectent les deux provenances ; pas de nouveau connecteur ni d'appel en production.
+- Une estimation, un TJM ou « négociable » sans montant ne constitue pas un fixe. Un libellé absent ne retire pas un montant déjà établi. Une observation explicite « négociable » de l'employeur peut remplacer son précédent fixe, puisqu'elle ne garantit plus de montant. Une indication de plateforme n'écrase pas une déclaration de l'employeur.
+- À autorité égale, deux publications différentes sont départagées par une clé stable de provenance, jamais par la fourchette la plus haute. Une observation explicite actualisée par la même source remplace l'ancienne. Pour les données historiques, la provenance est inconnue tant qu'une observation plus probante n'est pas collectée.
+- Filtrage, demande de notation et carte affichée consomment les mêmes bornes retenues. `conditionsVersion` est une empreinte déterministe du contrat, du mode de travail et du fixe retenu. Ni l'ordre de collecte, ni un changement de formulation, ni une source plus fiable qui confirme les mêmes montants ne changent cette version.

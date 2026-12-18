@@ -21,4 +21,6 @@ export interface Job {
   readonly salaryLabel?: string;
   readonly salaryMin?: number | null;
   readonly salaryMax?: number | null;
+  /** Stable identifier for the selected public terms, independent of recollection. */
+  readonly conditionsVersion?: string;
 }
