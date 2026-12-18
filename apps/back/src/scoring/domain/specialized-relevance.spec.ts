@@ -55,6 +55,10 @@ describe("mission-based data engineering and product design relevance", () => {
       "Construire des pipelines de prospection commerciale en Python pour le CRM."],
     ["Product Designer", "Technicien bureau d’études",
       "Concevoir des prototypes de pièces mécaniques avec une application de CAO."],
+    ["Product Designer", "Concepteur protection industrielle",
+      "Concevoir des écrans de protection pour machines-outils."],
+    ["Product Designer", "Designer d’emballage",
+      "Concevoir des maquettes d’emballage pour la mise en rayon."],
   ])("rejects superficial titles and tool mentions for %s", async (target, title, description) => {
     expect(await score(target, title, description, ["Python", "Figma"])).toBe(0);
   });

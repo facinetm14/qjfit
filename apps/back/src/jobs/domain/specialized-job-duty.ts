@@ -11,13 +11,13 @@ const DATA_OBJECT =
 const DESIGN_ACTION =
   /^(?:vous (?:allez |devrez )?|you (?:will|must) )?(?:conduire|mener|concevoir|refondre|prototyper|tester|iterer|enrichir|observer|ameliorer|identifier|documenter|interroger|auditer|cartographier|valider|conduct|design|prototype|test|review|improve|document|interview|audit|map)\b/u;
 const DESIGN_OBJECT =
-  /\b(?:recherche utilisateurs?|entretiens? utilisateurs?|tests? d utilisabilite|tests? utilisateurs?|design systems?|systemes? de design|user research|user interviews?|usability tests?|prototyper(?: [a-z]+){0,5} figma|maquett(?:e|es|age)|parcours(?: [a-z]+){0,4} (?:saas|utilisateurs?)|navigation clavier|keyboard navigation|concevoir des ecrans|observer des utilisateurs?)\b/gu;
+  /\b(?:recherche utilisateurs?|entretiens? utilisateurs?|tests? d utilisabilite|tests? utilisateurs?|design systems?|systemes? de design|user research|user interviews?|usability tests?|prototyper(?: [a-z]+){0,5} figma|parcours(?: [a-z]+){0,4} (?:saas|utilisateurs?)|navigation clavier|keyboard navigation|observer des utilisateurs?)\b/gu;
 const PIPELINE = /\bpipelines?\b/u;
 const PIPELINE_DATA_CONTEXT = /\b(?:python|airflow|dbt|bigquery|etl|(?:de |d )?(?:ingestion|collecte|donnees))\b/u;
 const PIPELINE_SALES_CONTEXT = /\b(?:prospection|prospects?|lead generation|sales funnel|pipeline commercial|commerciale|crm|vente)\b/u;
-const PROTOTYPE = /\bprototypes?\b/u;
-const PROTOTYPE_DIGITAL_CONTEXT = /\b(?:figma|interfaces?|parcours|usabilite|utilisateurs?|ux|ui|applications? (?:web|mobile)|produits? numeriques?)\b/u;
-const PHYSICAL_PROTOTYPE_CONTEXT = /\b(?:mecaniques?|fabrication|usinage|imprimante 3d|catia|solidworks|cao|cad)\b/u;
+const GENERIC_DESIGN_OBJECT = /\b(?:prototypes?|ecrans?|maquett(?:e|es|age))\b/u;
+const DESIGN_DIGITAL_CONTEXT = /\b(?:figma|interfaces?|parcours|usabilite|utilisateurs?|ux|ui|applications? (?:web|mobile)|produits? numeriques?)\b/u;
+const PHYSICAL_DESIGN_CONTEXT = /\b(?:mecaniques?|fabrication|usinage|imprimante 3d|catia|solidworks|cao|cad)\b/u;
 const OUT_OF_SCOPE =
   /\b(?:exclusivement|uniquement) (?:la )?(?:vente|prospection|televente|montage video|paie|saisie manuelle)\b/u;
 const NEGATION = /(?:^| )(?:pas (?:de|d)|aucun(?:e|es|s)?|sans|no|not|without)(?=$| )/u;
@@ -53,6 +53,6 @@ export function hasSpecializedDuty(text: string, family?: RoleFamily): boolean {
         (PIPELINE.test(clause) && PIPELINE_DATA_CONTEXT.test(clause) && !PIPELINE_SALES_CONTEXT.test(clause)))) ||
     (family !== "data-engineering" && DESIGN_ACTION.test(clause) &&
       ([...clause.matchAll(DESIGN_OBJECT)].length > 0 ||
-        (PROTOTYPE.test(clause) && PROTOTYPE_DIGITAL_CONTEXT.test(clause) && !PHYSICAL_PROTOTYPE_CONTEXT.test(clause))))
+        (GENERIC_DESIGN_OBJECT.test(clause) && DESIGN_DIGITAL_CONTEXT.test(clause) && !PHYSICAL_DESIGN_CONTEXT.test(clause))))
   );
 }
