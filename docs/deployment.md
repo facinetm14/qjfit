@@ -1,0 +1,19 @@
+# Déploiement QJFit sur le VPS
+
+## Déclenchement
+
+GitHub Actions lance le CD quand **un nouveau tag `v*.*.*` est poussé sur GitHub** (par exemple `v0.1.0`). Un push de branche lance la CI, jamais le CD. Un déplacement ou une suppression de tag ne déploie pas. Ne pas déplacer un tag de release : corriger sur une branche, relancer la CI, puis créer une nouvelle version.
+
+Le CD réutilise la même CI que les PR : lint, types, PostgreSQL, Redis, migrations, tests et validation du Compose. Les trois images sont publiées sur GHCR avec le SHA et le tag de version. Le VPS tire exclusivement les images au SHA de ce commit. Les déploiements ne se chevauchent pas.
+
+## Préparer le VPS
+
+- Docker Compose v2.32.4 ou plus récent ; l'utilisateur SSH doit pouvoir l'exécuter et lire les trois images GHCR.
+- Réseau externe `proxy-network` partagé avec Traefik. Le DNS de `qjfit.facinetkouyate.dev` doit pointer sur le VPS ; Traefik doit exposer `websecure` et le résolveur `letsencrypt`. Vérifier que le backend écoute sur le port 3000.
+- Conserver les secrets de déploiement existants, dont `VPS_DEPLOY_PATH`, dans GitHub Actions. Ne pas afficher `.env` ni la sortie complète de `docker compose config`. Le frontend ne reçoit pas les secrets du backend.
+
+## Vérifications et incident
+
+Le Compose attend PostgreSQL, lance `prisma migrate deploy` dans son conteneur non root, attend sa réussite et la santé de Redis avant de lancer l'API. Il ne supprime ni les volumes ni les images précédentes. Après démarrage, le CD vérifie le HTML et une réponse JSON de l'API de disponibilité par HTTPS, sans CV ni appel France Travail/OpenRouter. Un échec arrête la release GitHub Actions ; il ne revert pas à lui seul un déploiement déjà appliqué.
+
+Sur le VPS, utiliser `docker compose -f docker-compose.prod.yml ps -a` depuis le répertoire de déploiement en définissant le SHA attendu. Vérifier la migration, les conteneurs et la route qui échoue. En cas de retour arrière, restaurer le fichier Compose et le SHA de la dernière release saine **seulement si le schéma appliqué est compatible** ; sinon corriger en avant. Ne jamais effacer les volumes pour revenir en arrière.

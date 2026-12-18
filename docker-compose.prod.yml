@@ -1,6 +1,8 @@
 services:
   db:
     image: postgres:16.3-alpine
+    labels:
+      - "traefik.enable=false"
     networks:
       - qjfit-network
     env_file:
@@ -17,7 +19,9 @@ services:
       - "127.0.0.1:5432:5432"
 
   migrate:
-    image: ghcr.io/facinetm14/qjfit-migrate:${GITHUB_SHA}
+    image: ghcr.io/facinetm14/qjfit-migrate:${GITHUB_SHA:?Set GITHUB_SHA to the release commit SHA}
+    labels:
+      - "traefik.enable=false"
     env_file:
       - .env
     networks:
@@ -29,29 +33,37 @@ services:
 
   redis:
     image: redis:7.2-alpine
+    labels:
+      - "traefik.enable=false"
     networks:
       - qjfit-network
     volumes:
       - redisdata:/data
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
     ports:
       - "127.0.0.1:6379:6379"
 
   back:
-    image: ghcr.io/facinetm14/qjfit-back:${GITHUB_SHA}
+    image: ghcr.io/facinetm14/qjfit-back:${GITHUB_SHA:?Set GITHUB_SHA to the release commit SHA}
     labels:
       - "traefik.enable=true"
+      - "traefik.docker.network=proxy-network"
       - "traefik.http.routers.qjfit-api.rule=Host(`qjfit.facinetkouyate.dev`) && PathPrefix(`/api`)"
       - "traefik.http.routers.qjfit-api.entrypoints=websecure"
       - "traefik.http.routers.qjfit-api.tls.certresolver=letsencrypt"
       - "traefik.http.services.qjfit-api.loadbalancer.server.port=3000"
     depends_on:
       db:
-        condition: service_started
+        condition: service_healthy
       migrate:
         condition: service_completed_successfully
       redis:
-        condition: service_started
+        condition: service_healthy
     env_file:
       - .env
     environment:
@@ -62,16 +74,30 @@ services:
       - proxy-network
     restart: unless-stopped
 
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:' + process.env.PORT + '/health',
+          { signal: AbortSignal.timeout(2000) }).then(
+          response => { if (!response.ok) process.exitCode = 1; },
+          () => { process.exitCode = 1; })
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 12
+
   front:
-    image: ghcr.io/facinetm14/qjfit-front:${GITHUB_SHA}
+    image: ghcr.io/facinetm14/qjfit-front:${GITHUB_SHA:?Set GITHUB_SHA to the release commit SHA}
     labels:
       - "traefik.enable=true"
+      - "traefik.docker.network=proxy-network"
       - "traefik.http.routers.qjfit.rule=Host(`qjfit.facinetkouyate.dev`)"
       - "traefik.http.routers.qjfit.entrypoints=websecure"
       - "traefik.http.routers.qjfit.tls.certresolver=letsencrypt"
       - "traefik.http.services.qjfit.loadbalancer.server.port=8080"
-    env_file:
-      - .env
     networks:
       - qjfit-network
       - proxy-network

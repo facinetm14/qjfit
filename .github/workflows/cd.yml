@@ -4,24 +4,17 @@ on:
   push:
     tags: ["v*.*.*"]
 
+permissions:
+  contents: read
+
 env:
   REGISTRY: ghcr.io
   IMAGE_OWNER: facinetm14
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: yarn
-      - run: corepack enable
-      - run: yarn install --frozen-lockfile
-      - run: yarn lint
-      - run: yarn typecheck
-      - run: yarn test
+    if: ${{ github.event.created && !github.event.deleted }}
+    uses: ./.github/workflows/ci.yml
 
   build-and-push:
     needs: quality
@@ -64,6 +57,9 @@ jobs:
   deploy:
     needs: build-and-push
     runs-on: ubuntu-latest
+    concurrency:
+      group: qjfit-production-deploy
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - name: Copy docker-compose.prod.yml to VPS
@@ -73,16 +69,19 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           source: docker-compose.prod.yml
-          target: ${{ secrets.VPS_DEPLOY_PATH }}
+          target: ${{ secrets.VPS_DEPLOY_PATH }}/.releases/${{ github.run_id }}-${{ github.run_attempt }}
           strip_components: 0
       - name: Render .env, pull images, and restart services on VPS
         uses: appleboy/ssh-action@v1.2.0
         env:
+          DEPLOY_PATH: ${{ secrets.VPS_DEPLOY_PATH }}
+          GITHUB_SHA: ${{ github.sha }}
+          RELEASE_RUN_ID: ${{ github.run_id }}
+          RELEASE_RUN_ATTEMPT: ${{ github.run_attempt }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
-          APP_NODE_ENV: ${{ secrets.NODE_ENV }}
           APP_PORT: ${{ secrets.PORT }}
           CORS_ORIGIN: ${{ secrets.CORS_ORIGIN }}
           VITE_API_URL: ${{ secrets.VITE_API_URL }}
@@ -93,29 +92,58 @@ jobs:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
-          envs: DATABASE_URL,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,APP_NODE_ENV,APP_PORT,CORS_ORIGIN,VITE_API_URL,OPENROUTER_API_KEY,FRANCE_TRAVAIL_CLIENT_ID,FRANCE_TRAVAIL_CLIENT_SECRET
+          envs: DEPLOY_PATH,GITHUB_SHA,RELEASE_RUN_ID,RELEASE_RUN_ATTEMPT,DATABASE_URL,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,APP_PORT,CORS_ORIGIN,VITE_API_URL,OPENROUTER_API_KEY,FRANCE_TRAVAIL_CLIENT_ID,FRANCE_TRAVAIL_CLIENT_SECRET
           script: |
-            set -euo pipefail
-            cd ${{ secrets.VPS_DEPLOY_PATH }}
+            set -eu
+            cd "${DEPLOY_PATH:?Configure VPS_DEPLOY_PATH}"
+            docker network inspect proxy-network >/dev/null
+            : "${DATABASE_URL:?Configure the DATABASE_URL GitHub Actions secret}"
+            : "${POSTGRES_USER:?Configure the POSTGRES_USER GitHub Actions secret}"
+            : "${POSTGRES_PASSWORD:?Configure the POSTGRES_PASSWORD GitHub Actions secret}"
+            : "${POSTGRES_DB:?Configure the POSTGRES_DB GitHub Actions secret}"
+            if [ "${APP_PORT:-3000}" != "3000" ]; then
+              echo "The production API must use port 3000 to match its Traefik route" >&2
+              exit 1
+            fi
+            : "${CORS_ORIGIN:?Configure the CORS_ORIGIN GitHub Actions secret}"
             : "${OPENROUTER_API_KEY:?Configure the OPENROUTER_API_KEY GitHub Actions secret}"
             : "${FRANCE_TRAVAIL_CLIENT_ID:?Configure the FRANCE_TRAVAIL_CLIENT_ID GitHub Actions secret}"
             : "${FRANCE_TRAVAIL_CLIENT_SECRET:?Configure the FRANCE_TRAVAIL_CLIENT_SECRET GitHub Actions secret}"
             umask 077
-            cat > .env <<ENVEOF
+            release_dir=".releases/${RELEASE_RUN_ID:?}-${RELEASE_RUN_ATTEMPT:?}"
+            test -f "$release_dir/docker-compose.prod.yml"
+            env_tmp="$release_dir/.env"
+            trap 'rm -f -- "$env_tmp"' EXIT
+            cat > "$env_tmp" <<ENVEOF
             DATABASE_URL=$DATABASE_URL
             POSTGRES_USER=$POSTGRES_USER
             POSTGRES_PASSWORD=$POSTGRES_PASSWORD
             POSTGRES_DB=$POSTGRES_DB
-            NODE_ENV=$APP_NODE_ENV
-            PORT=$APP_PORT
+            NODE_ENV=production
+            PORT=3000
             CORS_ORIGIN=$CORS_ORIGIN
             VITE_API_URL=$VITE_API_URL
             OPENROUTER_API_KEY=$OPENROUTER_API_KEY
             FRANCE_TRAVAIL_CLIENT_ID=$FRANCE_TRAVAIL_CLIENT_ID
             FRANCE_TRAVAIL_CLIENT_SECRET=$FRANCE_TRAVAIL_CLIENT_SECRET
             ENVEOF
-            chmod 600 .env
-            export GITHUB_SHA=${{ github.sha }}
-            docker compose -f docker-compose.prod.yml pull
-            docker compose -f docker-compose.prod.yml up -d --remove-orphans
-            docker image prune -f
+            # Preflight the new files without replacing the active deployment's configuration.
+            docker compose -p qjfit-release-preflight -f "$release_dir/docker-compose.prod.yml" config --quiet
+            docker compose -p qjfit-release-preflight -f "$release_dir/docker-compose.prod.yml" pull
+            mv -- "$env_tmp" .env
+            mv -- "$release_dir/docker-compose.prod.yml" docker-compose.prod.yml
+            docker compose -f docker-compose.prod.yml up -d --wait --wait-timeout 180
+            test "$(docker compose -f docker-compose.prod.yml exec -T redis redis-cli ping)" = PONG
+      - name: Verify the public frontend and API over HTTPS
+        shell: bash
+        env:
+          PUBLIC_URL: https://qjfit.facinetkouyate.dev
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-all-errors \
+            --retry-max-time 60 --max-time 10 "$PUBLIC_URL/" | grep -F 'id="app"' >/dev/null
+          probe="qjfit-release-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          curl --fail --silent --show-error --retry 5 --retry-all-errors \
+            --retry-max-time 60 --max-time 10 \
+            -H 'Content-Type: application/json' --data "{\"ids\":[\"$probe\"]}" \
+            "$PUBLIC_URL/api/jobs/availability" |
+            jq -e --arg id "$probe" '.offers == [{id: $id, status: "unverified"}]' >/dev/null
