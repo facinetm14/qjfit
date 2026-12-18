@@ -1,4 +1,4 @@
-import { evidenceFamilyForTarget, hasSpecializedDuty, positiveDutySpans } from "@jobs/domain/specialized-job-duty.js";
+import { evidenceFamilyForTarget, hasSpecializedDuty, positiveDutySpans, statesOnlyShortRequirements } from "@jobs/domain/specialized-job-duty.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import { extractJobDescriptionEvidence } from "@jobs/domain/job-description-evidence.js";
@@ -155,21 +155,25 @@ export async function computeRelevanceScore(
     const roleEvidence = relevantEvidence.filter(({ text }) => text && matchesRoleEvidence(targetRole, techStack, text));
     const involvesRecruitment = isRecruitmentRole(job.title) ||
       relevantEvidence.some(({ text }, index) => text !== descriptionEvidence[index]?.text);
-    if (!targetsRecruitment && involvesRecruitment && !roleEvidence.some(({ kind }) => kind === "duty")) {
-      return 0;
-    }
-
     const specialtyDuty = family !== null && relevantEvidence.some(({ kind, text }) =>
       kind === "duty" && hasSpecializedDuty(text, family)
     );
+    if (!targetsRecruitment && involvesRecruitment && !(family === "backend" && specialtyDuty) && !roleEvidence.some(({ kind }) => kind === "duty")) {
+      return 0;
+    }
     const groundedAdjacentDuty = stackOverlap > 0 && roleEvidence.some(({ kind, text }) =>
       kind === "duty" && positiveDutySpans(text).some(span => matchesRoleEvidence(targetRole, techStack, span))
     );
     // These role families have dedicated mission checks: a job title that
     // merely repeats them must not admit payroll, video or sales duties.
-    if (family !== null && !specialtyDuty && !groundedAdjacentDuty) return 0;
+    if (family !== null && family !== "backend" && !specialtyDuty && !groundedAdjacentDuty) return 0;
 
     const titleMatch = await classifyTitleMatch(targetRole, job.title, embeddingProvider, roleSimilarityThreshold);
+    // A requirement-only posting with the exact title remains qualified for
+    // scoring, but requirements cannot override an unrelated real duty.
+    const backendRequirementsOnly = job.title.trim().toLowerCase() === targetRole.trim().toLowerCase() &&
+      statesOnlyShortRequirements(job.description);
+    if (family === "backend" && !specialtyDuty && !backendRequirementsOnly) return 0;
     if (titleMatch === "strong") {
       score += STRONG_ROLE_MATCH_WEIGHT;
     } else if (titleMatch === "family" || specialtyDuty || (roleEvidence.length > 0 && stackOverlap > 0)) {
