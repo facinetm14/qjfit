@@ -37,17 +37,26 @@ function browser(hash: string) {
 }
 
 function mount() {
-  Object.defineProperty(TestNode.prototype, 'style', {
-    configurable: true,
-    get(this: TestNode) { return this.props.style ??= { display: '' }; },
+  Object.defineProperties(TestNode.prototype, {
+    style: { configurable: true, get(this: TestNode) { return this.props.style ??= { display: '' }; } },
+    addEventListener: { configurable: true, value: () => {} },
+    removeEventListener: { configurable: true, value: () => {} },
+    options: { configurable: true, get(this: TestNode) { return this.children.filter((node) => node.tag === 'option'); } },
   });
+  const clean = () => {
+    for (const prop of ['style', 'addEventListener', 'removeEventListener', 'options']) {
+      Reflect.deleteProperty(TestNode.prototype, prop);
+    }
+  };
   const root = new TestNode('root');
   const app = renderer.createApp(App);
-  app.mount(root);
-  return { root, unmount: () => {
-    app.unmount();
-    Reflect.deleteProperty(TestNode.prototype, 'style');
-  } };
+  try {
+    app.mount(root);
+  } catch (error) {
+    clean();
+    throw error;
+  }
+  return { root, unmount: () => { app.unmount(); clean(); } };
 }
 
 function text(node: TestNode): string {
@@ -66,8 +75,9 @@ const publicOffer = {
 } as const;
 
 describe('opt-in local ranking from the result view', () => {
-  afterEach(() => {
+  afterEach(async () => {
     useMatchFlow().reset();
+    await nextTick();
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
