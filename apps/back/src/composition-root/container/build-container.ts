@@ -11,6 +11,7 @@ import { bindCvParsing } from "./bindings/bind-cv-parsing.js";
 import { bindRateLimiting } from "./bindings/bind-rate-limiting.js";
 import { bindMatchTicketStore } from "./bindings/bind-match-ticket-store.js";
 import { bindScoring } from "./bindings/bind-scoring.js";
+import { bindScoringCapacity } from "./bindings/bind-scoring-capacity.js";
 
 export function buildContainer(config: AppConfig, logger: Logger): Container {
   const container = new Container();
@@ -19,9 +20,10 @@ export function buildContainer(config: AppConfig, logger: Logger): Container {
   bindConnectors(container, config);
   bindRepositories(container);
   bindCvParsing(container);
-  bindRateLimiting(container);
+  bindRateLimiting(container, config);
   bindMatchTicketStore(container);
   bindScoring(container, config);
+  bindScoringCapacity(container, config);
   bindFetchOrchestration(container);
   bindUsecases(container);
   bindFetchRunScheduler(container);

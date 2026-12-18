@@ -73,3 +73,18 @@ GET {{baseUrl}}/api/match/{{ticketId}}
 # Using the same key with a different CV or criteria returns 409 without disclosing the ticket.
 # A replay can return 202 with only ticketId; poll GET /api/match/:id, do not create a new upload.
 # Treat the identifier like a password while the ticket is valid. Do not copy it to logs or onboarding links.
+
+### Read-only scoring availability before CV upload (ticket #55)
+# 200 {status: available|reserved|daily-limit|suspended|checking, retryAt?: UTC ISO, probeAvailable?: boolean}
+# Includes enforced and ipQuotaEnabled in the running app; ignore non-enforced restrictions.
+# 503 {status: capacity-unavailable, retryAt: UTC ISO} with Retry-After.
+# No reservation and no upload/analysis/provider call is performed by this route.
+# Public mode enforces admission on nonempty provider batches. Existing self-hosted
+# instances without capacity settings keep the legacy IP quota. Explicit
+# self-hosted mode opts out by default; budget/reserve/IP settings are opt-in.
+# Redis transaction deadline is checked by the client and server; keep clocks
+# synchronized. A lost Redis write acknowledgement can conservatively debit a
+# slot, but no provider call starts without confirmed public admission.
+# A capacity refusal with zero valid scores returns the visitor's attempt.
+# Explicitly configured self-hosting disables the daily IP quota unless opted in; upload burst limits remain.
+GET {{baseUrl}}/api/scoring/availability

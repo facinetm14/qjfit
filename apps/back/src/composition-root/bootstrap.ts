@@ -1,9 +1,11 @@
 import { createApp } from "./app.js";
+import { scoringCapacityIsEnforced, scoringIpQuotaIsEnabled } from "./config.js";
 import {
   createSchedulerFromEnv,
   type CreateSchedulerFromEnvDeps,
 } from "./create-scheduler-from-env.js";
 import { TYPES } from "./container/types.js";
+import type { ScoringAvailabilityReader } from "@scoring/application/ports/scoring-availability.port.js";
 import type { CreateMatchRequestUseCase } from "@match/application/usecases/create-match-request.usecase.js";
 import type { GetMatchTicketUseCase } from "@match/application/usecases/get-match-ticket.usecase.js";
 import type { PreviewCvTextUseCase } from "@cv/application/usecases/preview-cv-text.usecase.js";
@@ -22,6 +24,11 @@ export function bootstrap(deps: CreateSchedulerFromEnvDeps = {}): void {
   const { config, logger, container } = boot;
 
   const app = createApp(logger, {
+    scoringAvailability: container.get<ScoringAvailabilityReader>(TYPES.ScoringCapacity),
+    scoringAvailabilityPolicy: {
+      enforced: scoringCapacityIsEnforced(config),
+      ipQuotaEnabled: scoringIpQuotaIsEnabled(config),
+    },
     createMatchRequestUseCase: container.get<CreateMatchRequestUseCase>(
       TYPES.CreateMatchRequestUseCase,
     ),

@@ -17,6 +17,11 @@ it('removes the previous CV and extracted role while retaining manual filters fo
     sessionStorage: storage,
   });
   vi.stubGlobal('localStorage', storage);
+  const fetch = vi.fn(async () => ({
+    ok: true, status: 200,
+    json: async () => ({ status: 'available', enforced: true, ipQuotaEnabled: true }),
+  }));
+  vi.stubGlobal('fetch', fetch);
   vi.stubGlobal('document', { title: '', documentElement: { dataset: {} }, ...events });
   Object.defineProperty(TestNode.prototype, 'focus', { configurable: true, value: () => {} });
   vi.spyOn(matchApi, 'fetchCvPreview')
@@ -46,6 +51,10 @@ it('removes the previous CV and extracted role while retaining manual filters fo
     expect(flow.detectedRole.value).toBeNull();
     expect(location.hash).toBe('#accueil');
 
+    await vi.waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith('/api/scoring/availability', expect.objectContaining({ cache: 'no-store' }));
+      expect(root.find(node => node.props.type === 'file')?.props.disabled).toBe(false);
+    });
     const input = root.find(node => node.props.type === 'file')!;
     Object.assign(input, { files: [new File(['D'], 'D.pdf', { type: 'application/pdf' })] });
     const change = input.props.onChange as (event: { target: TestNode }) => void;

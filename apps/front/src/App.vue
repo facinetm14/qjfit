@@ -7,6 +7,10 @@
       :scanning="panel === 'scanning'"
       :quota="quota"
       :file-error="uploadError"
+      :availability-message="availabilityMessage"
+      :availability-blocked="!canUpload"
+      :availability-checking="availabilityChecking"
+      @refresh-availability="refreshAvailability"
       @files="selectFiles"
     />
 
@@ -88,6 +92,7 @@ import LimitedPanel from './components/LimitedPanel.vue';
 import ErrorPanel from './components/ErrorPanel.vue';
 import { EXAMPLE_RANKING } from './data/example-ranking.js';
 import { useCountdown } from './composables/useCountdown.js';
+import { useScoringAvailability } from './composables/useScoringAvailability.js';
 import { useMatchFlow } from './composables/useMatchFlow.js';
 import { validateCvFile } from './utils/validate-cv-file.js';
 import type { SearchCriteria } from './types/search-criteria.js';
@@ -112,7 +117,18 @@ const criteria = ref<SearchCriteria>({});
 const savedRanking = ref<SavedRanking | null>(null);
 const savedRankingMessage = ref<string | null>(null);
 let savedRankingTimer: ReturnType<typeof setTimeout> | undefined;
+const {
+  availability, canUpload, message: availabilityMessage, checking: availabilityChecking,
+  start: startAvailability, stop: stopAvailability, refresh: refreshAvailability,
+} = useScoringAvailability();
+
+function syncAvailability() {
+  if (page.value === 'accueil') startAvailability();
+  else stopAvailability();
+}
+
 const quota = computed(() => {
+  if (availability.value?.ipQuotaEnabled === false) return 'Sans quota quotidien';
   if (!quotaKnown.value) return '2 essais par jour';
   const suffix = checksLeft.value === 1 ? 'essai disponible' : 'essais disponibles';
   return `${checksLeft.value} ${suffix}`;
@@ -157,6 +173,7 @@ onMounted(() => {
     if (panel.value === 'scanning') navigate('#analyse');
   }
   syncRoute();
+  syncAvailability();
   updatePage();
   if (resetAt.value) startCountdown(resetAt.value);
   window.addEventListener('hashchange', syncRoute);
@@ -164,6 +181,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', refreshSavedRanking);
 });
 onUnmounted(() => {
+  stopAvailability();
   window.removeEventListener('hashchange', syncRoute);
   window.removeEventListener('storage', onSavedStorageChange);
   document.removeEventListener('visibilitychange', refreshSavedRanking);
@@ -171,6 +189,7 @@ onUnmounted(() => {
 });
 
 watch(analysisLink, syncRoute);
+watch(page, syncAvailability);
 watch(resetAt, (value) => {
   if (value) startCountdown(value);
   else stopCountdown();
@@ -235,6 +254,7 @@ function removeSavedRanking() {
 }
 
 function selectFiles(files: FileList) {
+  if (!canUpload.value) return;
   if (panel.value === 'scanning') return;
   const file = files.length === 1 ? files[0] : undefined;
   if (selectedFile.value && panel.value === 'upload') {

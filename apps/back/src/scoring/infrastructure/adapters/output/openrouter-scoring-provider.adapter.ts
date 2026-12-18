@@ -1,7 +1,7 @@
 import { inject, injectable } from "inversify";
 import type { Logger } from "pino";
 import { z } from "zod";
-import type { ScoringPreferences, ScoringProviderPort } from "../../../application/ports/scoring-provider.port.js";
+import { ScoringProviderOverloadedError, type ScoringPreferences, type ScoringProviderPort } from "../../../application/ports/scoring-provider.port.js";
 import { MAX_SKILL_EVIDENCE_EXCERPT_LENGTH, MAX_SKILL_EVIDENCE_PER_JOB } from "../../../domain/score.entity.js";
 import { buildJobDescriptionContext } from "../../../domain/job-description-context.js";
 import { explicitJobMinimumExperienceMonths } from "@jobs/domain/job-minimum-experience.js";
@@ -11,6 +11,7 @@ import { TYPES } from "@composition-root/container/types.js";
 type FetchResponse = {
   ok: boolean;
   status: number;
+  readonly headers?: Pick<Headers, "get">;
   json(): Promise<unknown>;
 };
 
@@ -146,31 +147,21 @@ export class OpenRouterScoringProviderAdapter implements ScoringProviderPort {
   ) {}
 
   async scoreBatch(cvMarkdown: string, jobs: readonly Job[], preferences?: ScoringPreferences): Promise<readonly unknown[]> {
-    const fetcher = this.options.fetcher ?? fetch;
-
-    const response = await fetcher(`${this.options.baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${this.options.apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: this.options.model,
-        ...(this.options.model.endsWith(":free") ? {
-          provider: { max_price: { prompt: 0, completion: 0 } },
-        } : {}),
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: buildUserMessage(cvMarkdown, jobs, preferences) },
-        ],
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`OpenRouter scoring request failed with status ${response.status}`);
+    const controller = new AbortController();
+    const timeout = new Error("OpenRouter scoring request timed out");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let payload: unknown;
+    try {
+      payload = await Promise.race([
+        new Promise<never>((_resolve, reject) => {
+          // Bound headers and body together, with margin before the 120s Redis probe lease.
+          timer = setTimeout(() => { reject(timeout); controller.abort(timeout); }, 100_000);
+        }),
+        this.fetchCompletion(cvMarkdown, jobs, preferences, controller.signal),
+      ]);
+    } finally {
+      clearTimeout(timer);
     }
-
-    const payload = await response.json();
     // A provider charge can outlive a visitor's refunded attempt.
     const usage = usageSchema.safeParse(payload);
     if (usage.success) {
@@ -197,4 +188,36 @@ export class OpenRouterScoringProviderAdapter implements ScoringProviderPort {
 
     return parsed;
   }
+  private async fetchCompletion(
+    cvMarkdown: string, jobs: readonly Job[], preferences: ScoringPreferences | undefined, signal: AbortSignal,
+  ): Promise<unknown> {
+    const fetcher = this.options.fetcher ?? fetch;
+    const response = await fetcher(`${this.options.baseUrl}/chat/completions`, {
+      method: "POST",
+      signal,
+      headers: {
+        Authorization: `Bearer ${this.options.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: this.options.model,
+        ...(this.options.model.endsWith(":free") ? {
+          provider: { max_price: { prompt: 0, completion: 0 } },
+        } : {}),
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          { role: "user", content: buildUserMessage(cvMarkdown, jobs, preferences) },
+        ],
+      }),
+    });
+
+    if (!response.ok) {
+      if (response.status === 429 || response.status === 503) {
+        throw new ScoringProviderOverloadedError(response.status, response.headers?.get("retry-after") ?? null);
+      }
+      throw new Error(`OpenRouter scoring request failed with status ${response.status}`);
+    }
+    return response.json();
+  }
+
 }
