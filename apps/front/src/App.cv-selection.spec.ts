@@ -17,7 +17,7 @@ it('removes the previous CV and extracted role while retaining manual filters fo
     sessionStorage: storage,
   });
   vi.stubGlobal('localStorage', storage);
-  vi.stubGlobal('document', { title: '', documentElement: { dataset: {} } });
+  vi.stubGlobal('document', { title: '', documentElement: { dataset: {} }, ...events });
   Object.defineProperty(TestNode.prototype, 'focus', { configurable: true, value: () => {} });
   vi.spyOn(matchApi, 'fetchCvPreview')
     .mockResolvedValueOnce({ kind: 'ok', markdown: 'Texte A', targetRole: 'Backend' })
@@ -49,7 +49,7 @@ it('removes the previous CV and extracted role while retaining manual filters fo
     const input = root.find(node => node.props.type === 'file')!;
     Object.assign(input, { files: [new File(['D'], 'D.pdf', { type: 'application/pdf' })] });
     input.fire('onChange');
-    await new Promise<void>(resolve => setImmediate(resolve));
+    await vi.waitFor(() => expect(flow.detectedRole.value).toBe('Data Engineer'));
     await nextTick();
     expect(root.find(node => node.props.name === 'targetRole')?.props.value).toBe('Data Engineer');
     expect(root.find(node => node.props.name === 'remotePolicy')?.props.value).toBe('Hybrid');

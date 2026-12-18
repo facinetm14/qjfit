@@ -35,6 +35,7 @@ const scoreResultSchema = z.object({
   missingSkills: z.array(z.string()),
   seniorityFit: z.string(),
   redFlags: z.array(z.string()),
+  adjacentExperienceBonus: z.number().int().min(0).optional().catch(undefined),
   // Reject the score if its evidence exceeds the limit. Truncating the array
   // could leave excerpts from discarded entries in the result descriptions.
   skillEvidence: z.custom<readonly unknown[]>(Array.isArray).catch([])
@@ -60,7 +61,7 @@ export function parseScoreResult(raw: unknown): (ScoreResult & {
   }
 
   const { skillEvidence: candidates, knockoutGaps: rawKnockoutGaps,
-    optionalQualifications: rawOptionalQualifications, ...score } = parsed.data;
+    optionalQualifications: rawOptionalQualifications, adjacentExperienceBonus, ...score } = parsed.data;
   const knockoutGaps = validatedQualificationQuotes(rawKnockoutGaps);
   const optionalQualifications = validatedQualificationQuotes(rawOptionalQualifications);
   // Even an excerpt with unusable skill metadata can be repeated in the explanation.
@@ -75,6 +76,7 @@ export function parseScoreResult(raw: unknown): (ScoreResult & {
 
   return {
     ...score,
+    ...(adjacentExperienceBonus !== undefined ? { adjacentExperienceBonus } : {}),
     ...(knockoutGaps.length ? { knockoutGaps } : {}),
     ...(optionalQualifications.length ? { optionalQualifications } : {}),
     ...(declaredExcerpts?.length ? { declaredExcerpts } : {}),

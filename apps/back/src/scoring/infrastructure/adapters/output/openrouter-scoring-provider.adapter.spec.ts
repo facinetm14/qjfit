@@ -129,6 +129,22 @@ describe("OpenRouterScoringProviderAdapter", () => {
     expect(transmitted).toContain("Certification C1 obligatoire.\nOu équivalence reconnue");
   });
 
+  it("sends documented months separately and preserves unknown minima without inventing levels", async () => {
+    const fetcher = jest.fn().mockResolvedValue(chatCompletionResponse(JSON.stringify(scoreResultPayload)));
+    await buildAdapter(fetcher).scoreBatch("CV fictif.", [
+      job("job-1", { description: "Développer une API. Au moins 2 ans d’expérience." }),
+      job("job-2", { description: "Développer une API. Niveau senior." }),
+    ], {
+      targetRole: "Backend Engineer",
+      documentedExperience: { directMonths: 12, adjacentMonths: 96, hasPersonalProjectEvidence: true },
+    });
+    const request = JSON.parse(fetcher.mock.calls[0][1].body);
+    const content = request.messages.find((m: { role: string }) => m.role === "user").content as string;
+    expect(content).toContain("Documented direct professional experience: 12 months; adjacent professional experience: 96 months.");
+    expect(content).toContain("stated experience minimum: 24 months");
+    expect(content).toContain("stated experience minimum: unknown");
+  });
+
   it("parses a well-formed JSON array response", async () => {
     const fetcher = jest.fn().mockResolvedValue(
       chatCompletionResponse(JSON.stringify(scoreResultPayload)),
