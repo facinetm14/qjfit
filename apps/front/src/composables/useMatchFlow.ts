@@ -29,6 +29,7 @@ export function createMatchFlow() {
   const checksLeft = ref(DAILY_ATTEMPTS);
   const quotaKnown = ref(false);
   const selectedFile = ref<File | null>(null);
+  const cvRevision = ref(0);
   const fileError = ref<string | null>(null);
   const isPreviewOpen = ref(false);
   const originalMarkdown = ref<string | null>(null);
@@ -98,6 +99,7 @@ export function createMatchFlow() {
       reviewReplacement.value = hiddenPassages.value.length > 0;
       clearPreview();
       selectedFile.value = file;
+      cvRevision.value += 1;
       originalMarkdown.value = preview.markdown;
       detectionSnapshot.value = preview;
       isPreviewOpen.value = true;
@@ -134,6 +136,7 @@ export function createMatchFlow() {
     cancelReplacement();
     selectedFile.value = file;
     fileError.value = file ? validateCvFile(file).error ?? null : null;
+    if (file && !fileError.value) cvRevision.value += 1;
     clearPreview();
   }
 
@@ -380,6 +383,7 @@ export function createMatchFlow() {
     checksLeft,
     quotaKnown,
     selectedFile,
+    cvRevision,
     fileError,
     isPreviewOpen,
     previewMarkdown,

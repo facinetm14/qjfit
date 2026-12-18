@@ -364,6 +364,7 @@ describe('createMatchFlow', () => {
     await flow.preparePreview();
     flow.hidePreviewPassage({ start: 9, end: 24 });
 
+    const revision = flow.cvRevision.value;
     const bReading = flow.replaceFile(b);
     const cReading = flow.replaceFile(c);
     expect(preview.mock.calls[1]?.[1]?.aborted).toBe(true);
@@ -377,6 +378,7 @@ describe('createMatchFlow', () => {
     finishB({ kind: 'error', message: 'Erreur PDF B' });
     await bReading;
     expect(flow.selectedFile.value).toBe(c);
+    expect(flow.cvRevision.value).toBe(revision + 1);
     expect(flow.previewMarkdown.value).toBe(cText);
     expect(flow.detectedRole.value).toBe('Texte C');
     expect(flow.hiddenPassages.value).toEqual([]);
@@ -403,9 +405,11 @@ describe('createMatchFlow', () => {
     flow.hidePreviewPassage({ start: 9, end: 24 });
     const masked = flow.previewMarkdown.value;
     const hidden = flow.hiddenPassages.value;
+    const revision = flow.cvRevision.value;
 
     await flow.replaceFile(file());
     expect(flow.selectedFile.value).toBe(a);
+    expect(flow.cvRevision.value).toBe(revision);
     expect(flow.previewMarkdown.value).toBe(masked);
     expect(flow.hiddenPassages.value).toEqual(hidden);
     expect(flow.replacementError.value).toBe(error);

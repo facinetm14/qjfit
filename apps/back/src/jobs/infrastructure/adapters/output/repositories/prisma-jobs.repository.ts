@@ -4,10 +4,12 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import type { Job } from "@jobs/domain/job.entity.js";
 import { extractJobDescriptionEvidence } from "@jobs/domain/job-description-evidence.js";
 import { findMatchingOffer } from "@jobs/domain/job-identity.js";
+import { knownOfferSource, offerAvailability, type OccurrenceObservation, type OfferAvailability } from "@jobs/domain/source-occurrence.js";
 import { selectSalaryEvidence, type SalaryEvidence } from "@jobs/domain/salary-evidence.js";
 import type { NormalizedJobInput } from "@jobs/domain/normalized-job.entity.js";
 import type { JobsRepositoryPort } from "@jobs/application/ports/jobs-repository.port.js";
 import { toDomainJob } from "./job.mapper.js";
+import { occurrenceFromRecord, persistSourceOccurrence } from "./prisma-source-occurrences.js";
 import { TYPES } from "@composition-root/container/types.js";
 
 function isUniqueConstraintViolation(error: unknown): boolean {
@@ -17,6 +19,11 @@ function isUniqueConstraintViolation(error: unknown): boolean {
   );
 }
 
+
+const DUPLICATE_JOB = {
+  id: true, description: true, source: true, sourceJobId: true,
+  url: true, publishedAt: true, contractType: true,
+} satisfies Prisma.JobSelect;
 
 const SALARY_COLUMNS = {
   salaryLabel: true, salaryOrigin: true, salarySourceKey: true, salaryMin: true, salaryMax: true,
@@ -49,12 +56,14 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
   constructor(@inject(TYPES.PrismaClient) private readonly prisma: PrismaClient) {}
 
   async createIfNotExists(input: NormalizedJobInput): Promise<Job | null> {
+    const observedAt = Date.now();
     const observed = selectSalaryEvidence(noSalary, observeSalary(input));
     const existing = await this.findDuplicate(input);
     if (existing) {
       await this.enrichIfIncomplete(existing, input.description);
       await this.refreshSourceMetadata(existing, input);
       await this.refreshSalary(existing.id, observed);
+      await this.recordListing(existing.id, input, observedAt);
       return null;
     }
 
@@ -77,6 +86,7 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
         },
       });
 
+      await this.recordListing(created.id, input, observedAt);
       return toDomainJob(created);
     } catch (error) {
       if (!isUniqueConstraintViolation(error)) {
@@ -87,17 +97,59 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
         await this.enrichIfIncomplete(winner, input.description);
         await this.refreshSourceMetadata(winner, input);
         await this.refreshSalary(winner.id, observed);
+        await this.recordListing(winner.id, input, observedAt);
       }
       return null;
     }
   }
 
   async findMany(): Promise<readonly Job[]> {
-    const records = await this.prisma.job.findMany();
-    return records.map(toDomainJob);
+    const records = await this.prisma.job.findMany({ include: { sourceOccurrences: true } });
+    const now = Date.now();
+    return records.map((row) => {
+      const job = toDomainJob(row);
+      const occurrences = row.sourceOccurrences.flatMap((source) => occurrenceFromRecord(source) ?? []);
+      return occurrences.length ? { ...job, availability: offerAvailability(occurrences, now) } : job;
+    });
+  }
+
+  async recordSourceObservation(observation: OccurrenceObservation): Promise<void> {
+    await persistSourceOccurrence(this.prisma, observation);
+  }
+
+  async readAvailability(jobIds: readonly string[], now: number): Promise<ReadonlyMap<string, OfferAvailability>> {
+    const jobs = await this.prisma.job.findMany({
+      where: { id: { in: [...new Set(jobIds)] } },
+      select: { id: true, sourceOccurrences: true },
+    });
+    return new Map(jobs.map((job) => [
+      job.id,
+      offerAvailability(job.sourceOccurrences.flatMap((row) => occurrenceFromRecord(row) ?? []), now),
+    ]));
+  }
+
+  private async recordListing(jobId: string, input: NormalizedJobInput, observedAt: number): Promise<void> {
+    const { source, sourceJobId } = input;
+    if (!sourceJobId || !knownOfferSource(source)) return;
+    // France Travail's listing is keyed by its native ID. The original
+    // application URL may point to a publisher outside France Travail.
+    const franceTravailId = /^[a-z\d-]{4,80}$/iu.test(sourceJobId);
+    const publicUrl = source === "france-travail"
+      ? franceTravailId ? "https://candidat.francetravail.fr/offres/recherche/detail/" + sourceJobId : null
+      : input.url;
+    await this.recordSourceObservation({
+      kind: "listing-present", jobId, source, sourceOfferId: sourceJobId, publicUrl, observedAt,
+    });
   }
 
   private async findDuplicate(input: NormalizedJobInput) {
+    if (input.sourceJobId && knownOfferSource(input.source)) {
+      const known = await this.prisma.jobSourceOccurrence.findUnique({
+        where: { source_sourceOfferId: { source: input.source, sourceOfferId: input.sourceJobId } },
+        select: { job: { select: DUPLICATE_JOB } },
+      });
+      if (known) return known.job;
+    }
     const duplicates = await this.prisma.job.findMany({
       where: {
         OR: [
@@ -107,10 +159,7 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
             : []),
         ],
       },
-      select: {
-        id: true, description: true, source: true, sourceJobId: true,
-        url: true, publishedAt: true, contractType: true,
-      },
+      select: DUPLICATE_JOB,
       orderBy: { createdAt: "asc" },
     });
 

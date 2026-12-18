@@ -23,6 +23,7 @@
     <PreparationPanel
       v-if="page === 'analysis' && selectedFile && panel === 'upload'"
       :filename="selectedFile.name"
+      :cv-revision="cvRevision"
       :loading="isPreviewLoading"
       :replacing="isReplacingCv"
       :replacement-error="replacementError"
@@ -96,7 +97,7 @@ import {
 import type { SavedRanking } from './utils/saved-ranking.js';
 
 const {
-  panel, selectedFile, isPreviewLoading, isReplacingCv, replacementError, reviewReplacement,
+  panel, selectedFile, cvRevision, isPreviewLoading, isReplacingCv, replacementError, reviewReplacement,
   previewMarkdown, previewError, hiddenPassages, detectedRole,
   checksLeft, quotaKnown, resetAt, errorMessage, results, analysedAt, report, attemptReturned, slowAnalysis, canRetry,
   resumeMatch, retryMatch,

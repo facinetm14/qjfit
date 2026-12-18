@@ -24,6 +24,7 @@
       <details v-if="markdown !== null">
         <summary>Voir le texte qui sera envoyé</summary>
         <CvTextPreview
+          :key="cvRevision"
           :markdown="markdown"
           :hidden-passages="hiddenPassages"
           @edit="$emit('edit', $event)"
@@ -87,6 +88,7 @@ import type { HiddenPassage, TextRange } from '../utils/cv-preview.js';
 
 interface Props {
   filename: string;
+  cvRevision?: number;
   loading: boolean;
   replacing?: boolean;
   replacementError?: string | null;
