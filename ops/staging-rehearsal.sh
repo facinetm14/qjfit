@@ -35,8 +35,7 @@ services:
   migrate:
     image: qjfit-recette-migrate:${GITHUB_SHA}
     user: node
-    environment:
-      HOME: /home/node
+    command: [node, /app/node_modules/prisma/build/index.js, migrate, deploy, --schema, /app/apps/back/prisma/schema.prisma]
   back:
     image: qjfit-recette-back:${GITHUB_SHA}
   front:
