@@ -1,3 +1,5 @@
+import { FranceTravailConnector } from "../../infrastructure/adapters/output/connectors/france-travail/france-travail.connector.js";
+import type { FranceTravailAuthClient } from "../../infrastructure/adapters/output/connectors/france-travail/france-travail-auth.client.js";
 import { ExecuteFetchRunLifecycleUseCase } from "./execute-fetch-run-lifecycle.usecase.js";
 import { NormalizeAndPersistJobsUseCase } from "@jobs/application/usecases/normalize-and-persist-jobs.usecase.js";
 import type { FetchRunsRepositoryPort } from "../ports/fetch-runs-repository.port.js";
@@ -199,6 +201,85 @@ describe("ExecuteFetchRunLifecycleUseCase (integration)", () => {
       source: "failing-source",
     });
   });
+
+  it.each(["http", "network", "json"] as const)(
+    "discards France Travail's partial batch and logs a later %s failure without stopping other sources",
+    async (failure) => {
+      const fetchRunsRepository = new FakeFetchRunsRepository();
+      const fetchLogsRepository = new FakeFetchLogsRepository();
+      const jobsRepository = new FakeJobsRepository();
+      const logger = new FakeLogger();
+      const networkError = new TypeError("fetch failed: ECONNRESET");
+      const jsonError = new SyntaxError("invalid page JSON");
+      const expectedMessage = {
+        http: "France Travail request failed with status 503",
+        network: networkError.message,
+        json: jsonError.message,
+      }[failure];
+      const requestedRanges: Array<string | null> = [];
+      const connector = new FranceTravailConnector(
+        {
+          baseUrl: "https://api.test",
+          pageSize: 1,
+          maxRetries: 3,
+          sleep: async () => {},
+          fetcher: async (url) => {
+            const range = new URL(url).searchParams.get("range");
+            requestedRanges.push(range);
+            if (range === "0-0") {
+              return {
+                ok: true,
+                status: 206,
+                headers: {
+                  get: (name) =>
+                    name === "Content-Range" ? "offres 0-0/2" : null,
+                },
+                json: async () => ({
+                  resultats: [{
+                    id: "ft-first-page",
+                    intitule: "Unrelated France Travail offer",
+                    origineOffre: { urlOrigine: "https://example.com/ft-first" },
+                  }],
+                }),
+              };
+            }
+            if (failure === "network") {
+              throw networkError;
+            }
+            return {
+              ok: failure === "json",
+              status: failure === "json" ? 206 : 503,
+              headers: { get: () => null },
+              json: async () => { throw jsonError; },
+            };
+          },
+        },
+        { getAccessToken: async () => "fake-token" } as FranceTravailAuthClient,
+      );
+      const lifecycle = new ExecuteFetchRunLifecycleUseCase(
+        fetchRunsRepository,
+        fetchLogsRepository,
+        [connector, new SucceedingFetchSource()],
+        new NormalizeAndPersistJobsUseCase(jobsRepository),
+        logger,
+      );
+
+      const run = await lifecycle.execute();
+
+      expect(requestedRanges).toEqual([
+        "0-0",
+        ...Array<string>(failure === "network" ? 4 : 1).fill("1-1"),
+      ]);
+      expect(run.status).toBe("completed");
+      expect(jobsRepository.created.map(({ source }) => source)).toEqual([
+        "succeeding-source",
+      ]);
+      expect(fetchLogsRepository.logs).toEqual([
+        { runId: run.id, source: "france-travail", status: "failed", message: expectedMessage, fetched: 0 },
+        { runId: run.id, source: "succeeding-source", status: "success", message: null, fetched: 2 },
+      ]);
+    },
+  );
 
   it("records the query signature on the run and returns the completed run", async () => {
     const fetchRunsRepository = new FakeFetchRunsRepository();
