@@ -14,6 +14,7 @@ import { StubScoringProviderAdapter } from "@scoring/infrastructure/adapters/out
 import type { RawJob } from "@shared/domain/raw-job.entity.js";
 import { CreateMatchRequestUseCase } from "@match/application/usecases/create-match-request.usecase.js";
 import type { ScoreMatchCandidatesInput } from "@scoring/application/usecases/score-match-candidates.usecase.js";
+import type { MatchCriteria } from "@match/domain/match-criteria.js";
 
 const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ??
@@ -174,8 +175,11 @@ describe("PrismaJobsRepository (integration)", () => {
   it("uses the original publication date after recollection and only excludes undated offers with a window", async () => {
     const now = new Date("2026-05-05T12:00:00.000Z");
     const originalPublication = new Date("2026-05-02T10:00:00.000Z");
-    const old = buildInput({ publishedAt: originalPublication });
-    const recent = buildInput({ publishedAt: new Date("2026-05-05T06:00:00.000Z") });
+    const old = buildInput({
+      publishedAt: originalPublication,
+      fetchedAt: new Date("2026-05-02T11:00:00.000Z"),
+    });
+    const recent = buildInput({ publishedAt: new Date("2026-05-05T06:00:00.000Z"), fetchedAt: now });
     const unknown = buildInput({ fetchedAt: now });
     createdSources.push(old.source, recent.source, unknown.source);
 
@@ -192,8 +196,10 @@ describe("PrismaJobsRepository (integration)", () => {
     })).toBeNull();
 
     const scorerInputs: ScoreMatchCandidatesInput[] = [];
-    const markCompleted = jest.fn();
-    const markFailed = jest.fn();
+    let complete: (() => void) | undefined;
+    let fail: ((error: Error) => void) | undefined;
+    const markCompleted = jest.fn(async () => { complete?.(); });
+    const markFailed = jest.fn(async (_id: string, message: string) => { fail?.(new Error(message)); });
     const match = new CreateMatchRequestUseCase(
       { reserve: async () => ({
         allowed: true,
@@ -226,10 +232,18 @@ describe("PrismaJobsRepository (integration)", () => {
     );
     const cvMarkdown = "Backend Developer, Paris, CDI";
 
-    await match.execute({ ip: "192.0.2.1", now, cvMarkdown, criteria: { publishedWithinHours: 48 } });
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    await match.execute({ ip: "192.0.2.1", now, cvMarkdown });
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    const submit = async (criteria?: MatchCriteria) => {
+      const finished = new Promise<void>((resolve, reject) => {
+        complete = resolve;
+        fail = reject;
+      });
+      await Promise.all([
+        match.execute({ ip: "192.0.2.1", now, cvMarkdown, ...(criteria ? { criteria } : {}) }),
+        finished,
+      ]);
+    };
+    await submit({ publishedWithinHours: 48 });
+    await submit();
 
     expect(markFailed).not.toHaveBeenCalled();
     expect(markCompleted).toHaveBeenCalledTimes(2);
