@@ -5,6 +5,7 @@ import { ScoreMatchCandidatesUseCase } from "@scoring/application/usecases/score
 import { FetchRunScheduler } from "@fetch-runs/infrastructure/adapters/input/scheduler/fetch-run-scheduler.js";
 import { PreviewCvTextUseCase } from "@cv/application/usecases/preview-cv-text.usecase.js";
 import { RedisCvUploadRateLimiterAdapter } from "@rate-limiting/infrastructure/adapters/output/redis-cv-upload-rate-limiter.adapter.js";
+import type { RateLimiterPort } from "@rate-limiting/application/ports/rate-limiter.port.js";
 import type { FetchRunsRepositoryPort } from "@fetch-runs/application/ports/fetch-runs-repository.port.js";
 import type { FetchSourcePort } from "@fetch-runs/application/ports/fetch-source.port.js";
 import type { Job } from "@jobs/domain/job.entity.js";
@@ -33,6 +34,7 @@ function buildConfig(): AppConfig {
     SCORING_BATCH_SIZE: 50,
     SCORING_SINGLE_BATCH: false,
     SCORING_CAPACITY_MODE: "self-hosted",
+    SCORING_CAPACITY_RUNTIME_ENABLED: false,
     SCORING_CAPACITY_AFTERNOON_RESERVE: false,
     SCORING_CAPACITY_IP_QUOTA: false,
     OPENROUTER_API_KEY: "test-key",
@@ -121,6 +123,26 @@ describe("buildContainer", () => {
     expect(container.get(TYPES.CvUploadRateLimiter)).toBeInstanceOf(
       RedisCvUploadRateLimiterAdapter,
     );
+  });
+
+  it("keeps the existing quota unless self-hosted runtime is explicitly selected", async () => {
+    const legacy = buildContainer(buildConfig(), buildLogger());
+    const unlimited = buildContainer({
+      ...buildConfig(), SCORING_CAPACITY_RUNTIME_ENABLED: true,
+    }, buildLogger());
+    const activeQuota = buildContainer({
+      ...buildConfig(), SCORING_CAPACITY_RUNTIME_ENABLED: true, SCORING_CAPACITY_IP_QUOTA: true,
+    }, buildLogger());
+    const limiter = unlimited.get<RateLimiterPort>(TYPES.RateLimiter);
+    expect(legacy.get<RateLimiterPort>(TYPES.RateLimiter).constructor).toBe(activeQuota.get<RateLimiterPort>(TYPES.RateLimiter).constructor);
+    expect(limiter.constructor).not.toBe(legacy.get<RateLimiterPort>(TYPES.RateLimiter).constructor);
+
+    const now = new Date();
+    const decision = await limiter.reserve("192.0.2.1", now);
+    expect(decision.allowed).toBe(true);
+    expect(decision.remaining).toBeUndefined();
+    if (decision.allowed) await expect(decision.refund(now)).resolves.toBeUndefined();
+    expect(unlimited.get(TYPES.CvUploadRateLimiter)).toBeInstanceOf(RedisCvUploadRateLimiterAdapter);
   });
 
   it("resolves every dependency as a singleton across the graph", () => {

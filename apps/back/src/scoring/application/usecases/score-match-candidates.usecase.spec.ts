@@ -1,5 +1,6 @@
 import { ScoreMatchCandidatesUseCase } from "./score-match-candidates.usecase.js";
-import type { ScoringProviderPort } from "../ports/scoring-provider.port.js";
+import { ScoringProviderOverloadedError, type ScoringProviderPort } from "../ports/scoring-provider.port.js";
+import type { ScoringCallDecision, ScoringCapacityPort } from "../ports/scoring-availability.port.js";
 import type { EmbeddingProviderPort } from "../ports/embedding-provider.port.js";
 import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
@@ -81,8 +82,78 @@ const SINGLE_BATCH_OPTIONS = {
   batchSize: 50,
 };
 
+function makeCapacity(decide: () => ScoringCallDecision) {
+  return {
+    inspect: async () => ({ status: "available" as const }),
+    acquire: jest.fn(async (_input: Parameters<ScoringCapacityPort["acquire"]>[0]) => decide()),
+    overload: jest.fn(async (_retryAfter: string | null) => true),
+    finishProbe: jest.fn(async (_id: string, _validScores: number) => true),
+  } satisfies ScoringCapacityPort;
+}
+
 describe("ScoreMatchCandidatesUseCase", () => {
   const now = new Date("2026-07-24T00:00:00.000Z");
+
+  it("does not reserve empty batches and does not send anything when capacity refuses", async () => {
+    const capacity = makeCapacity(() => ({ allowed: false, availability: { status: "reserved", retryAt: now.getTime() + 60_000 } }));
+    const provider = { scoreBatch: jest.fn(async () => []) };
+    const scorer = new ScoreMatchCandidatesUseCase(
+      provider, embeddingProvider, new FakeLogger(), { ...SINGLE_BATCH_OPTIONS, enforceCapacity: true }, capacity,
+    );
+    const cv = { cvContext: buildCvContext(), cvMarkdown: "CV fictif TypeScript", now };
+    await scorer.execute({ ...cv, jobs: [] });
+    expect(capacity.acquire).not.toHaveBeenCalled();
+    const response = await scorer.execute({ ...cv, jobs: [buildJob()] });
+    expect(capacity.acquire).toHaveBeenCalledTimes(1);
+    expect(provider.scoreBatch).not.toHaveBeenCalled();
+    expect(response).toMatchObject({ capacityBlocked: true, report: { eligible: 1, sent: 0, evaluated: 0 } });
+  });
+
+  it("reports only sent offers and preserves a partial ranking when a second batch cannot be admitted", async () => {
+    let calls = 0;
+    const capacity = makeCapacity(() => ++calls === 1 ? { allowed: true }
+      : { allowed: false, availability: { status: "checking", probeAvailable: false } });
+    const provider = { scoreBatch: jest.fn(async (_cv: string, jobs: readonly Job[]) => jobs.map((job) => buildScoreResult(job.id))) };
+    const scorer = new ScoreMatchCandidatesUseCase(
+      provider, embeddingProvider, new FakeLogger(),
+      { ...SINGLE_BATCH_OPTIONS, batchSize: 1, enforceCapacity: true }, capacity,
+    );
+    const response = await scorer.execute({
+      cvContext: buildCvContext(), cvMarkdown: "CV fictif TypeScript",
+      jobs: [buildJob(), buildJob({ id: "job-2" })], now,
+    });
+    expect(provider.scoreBatch).toHaveBeenCalledTimes(1);
+    expect(response).toMatchObject({ capacityBlocked: true, report: { eligible: 2, sent: 1, evaluated: 1 } });
+  });
+
+  it.each([true, false])("finishes a probe with only real accepted results (with a matching result: %s)", async (valid) => {
+    const capacity = makeCapacity(() => ({ allowed: true, probeId: "probe-1" }));
+    const provider = {
+      scoreBatch: jest.fn(async () => [
+        { score: 99 }, buildScoreResult("not-in-batch"), ...(valid ? [buildScoreResult("job-1")] : []),
+      ]),
+    };
+    const scorer = new ScoreMatchCandidatesUseCase(
+      provider, embeddingProvider, new FakeLogger(), { ...SINGLE_BATCH_OPTIONS, enforceCapacity: true }, capacity,
+    );
+    await scorer.execute({ cvContext: buildCvContext(), cvMarkdown: "CV fictif TypeScript", jobs: [buildJob()], now });
+    expect(capacity.finishProbe).toHaveBeenCalledWith("probe-1", valid ? 1 : 0);
+  });
+
+  it.each([[429, "120"], [503, null]] as const)(
+    "reopens global suspension on provider %i using the supplied delay",
+    async (status, retryAfter) => {
+      const capacity = makeCapacity(() => ({ allowed: true, probeId: "probe-1" }));
+      const provider = { scoreBatch: jest.fn(async () => { throw new ScoringProviderOverloadedError(status, retryAfter); }) };
+      const scorer = new ScoreMatchCandidatesUseCase(
+        provider, embeddingProvider, new FakeLogger(), { ...SINGLE_BATCH_OPTIONS, enforceCapacity: true }, capacity,
+      );
+      const response = await scorer.execute({ cvContext: buildCvContext(), cvMarkdown: "CV fictif TypeScript", jobs: [buildJob()], now });
+      expect(capacity.overload).toHaveBeenCalledWith(retryAfter);
+      expect(capacity.finishProbe).not.toHaveBeenCalled();
+      expect(response.report).toEqual({ eligible: 1, sent: 1, evaluated: 0 });
+    },
+  );
 
   it("caps 500 collected offers at one 50-offer scoring request by default", async () => {
     const batches: string[][] = [];

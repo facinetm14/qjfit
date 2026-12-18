@@ -1,7 +1,12 @@
 import { Router } from "express";
 import type { CapacityAvailability, ScoringAvailabilityReader } from "../../../../application/ports/scoring-availability.port.js";
 
-export function createScoringAvailabilityRouter(reader: ScoringAvailabilityReader): Router {
+export interface ScoringAvailabilityPolicy {
+  readonly enforced: boolean;
+  readonly ipQuotaEnabled: boolean;
+}
+
+export function createScoringAvailabilityRouter(reader: ScoringAvailabilityReader, policy?: ScoringAvailabilityPolicy): Router {
   const router = Router();
   router.get("/", async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -19,6 +24,7 @@ export function createScoringAvailabilityRouter(reader: ScoringAvailabilityReade
     }
     res.status(status === "capacity-unavailable" ? 503 : 200).json({
       status,
+      ...(policy ?? {}),
       ...(retryAt === undefined ? {} : { retryAt: new Date(retryAt).toISOString() }),
       ...(status === "checking" ? { probeAvailable: availability.probeAvailable } : {}),
     });

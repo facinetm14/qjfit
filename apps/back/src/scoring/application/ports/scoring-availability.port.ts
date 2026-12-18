@@ -6,3 +6,13 @@ export type CapacityAvailability = ScoringAvailability |
 export interface ScoringAvailabilityReader {
   inspect(): Promise<CapacityAvailability>;
 }
+
+export type ScoringCallDecision =
+  | { readonly allowed: true; readonly probeId?: string }
+  | { readonly allowed: false; readonly availability: CapacityAvailability };
+
+export interface ScoringCapacityPort extends ScoringAvailabilityReader {
+  acquire(input: { readonly requestId: string; readonly hasOffers: boolean }): Promise<ScoringCallDecision>;
+  overload(retryAfter: string | null): Promise<boolean>;
+  finishProbe(probeId: string, validScores: number): Promise<boolean>;
+}

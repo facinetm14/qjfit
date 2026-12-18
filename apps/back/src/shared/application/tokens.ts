@@ -26,6 +26,7 @@ export const PORT_TYPES = {
   PreviewCvTextUseCase: Symbol.for("PreviewCvTextUseCase"),
   GetMatchTicketUseCase: Symbol.for("GetMatchTicketUseCase"),
   ScoringProvider: Symbol.for("ScoringProvider"),
+  ScoringCapacity: Symbol.for("ScoringCapacity"),
   EmbeddingProvider: Symbol.for("EmbeddingProvider"),
   ScoreMatchCandidatesUseCase: Symbol.for("ScoreMatchCandidatesUseCase"),
   ScoreMatchCandidatesOptions: Symbol.for("ScoreMatchCandidatesOptions"),

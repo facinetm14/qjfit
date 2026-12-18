@@ -50,6 +50,7 @@ const envSchema = z.object({
     .transform((value) => value === "true"),
   // No implicit switch to public mode, including on an existing VPS.
   SCORING_CAPACITY_MODE: z.enum(["public", "self-hosted"]).default("self-hosted"),
+  SCORING_CAPACITY_RUNTIME_ENABLED: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
   SCORING_CAPACITY_DAILY_CALLS: z.preprocess(
     (value) => typeof value === "string" && value.trim() === "" ? undefined : value,
     z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
@@ -66,6 +67,14 @@ const envSchema = z.object({
 });
 
 export type AppConfig = Readonly<z.infer<typeof envSchema>>;
+
+export function scoringCapacityIsEnforced(config: AppConfig): boolean {
+  return config.SCORING_CAPACITY_MODE === "public" || config.SCORING_CAPACITY_RUNTIME_ENABLED;
+}
+
+export function scoringIpQuotaIsEnabled(config: AppConfig): boolean {
+  return !scoringCapacityIsEnforced(config) || resolveScoringCapacitySettings(config).ipQuotaEnabled;
+}
 
 export function resolveScoringCapacitySettings(config: AppConfig) {
   const mode = config.SCORING_CAPACITY_MODE;

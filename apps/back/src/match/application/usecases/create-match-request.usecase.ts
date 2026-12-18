@@ -120,7 +120,7 @@ export class CreateMatchRequestUseCase {
       }
       refund = decision.refund;
       await this.startMatch(ticketId, input, refund);
-      return { ticketId, remaining: decision.remaining };
+      return { ticketId, ...(decision.remaining === undefined ? {} : { remaining: decision.remaining }) };
     } catch (error) {
       if (refund) await this.refundAttempt(refund);
       if (input.requestId && fingerprint) {
@@ -205,7 +205,7 @@ export class CreateMatchRequestUseCase {
     const { results, report, skillEvidenceByJob } = scoring;
     const { sent, evaluated } = report;
     const remaining = evaluated === 0 ? await this.refundAttempt(refund) : undefined;
-    if (sent > 0 && evaluated === 0) {
+    if ((sent > 0 || scoring.capacityBlocked) && evaluated === 0) {
       await this.matchTicketStore.markFailed(
         ticketId,
         "The scoring provider is unavailable. Please try again.",

@@ -29,6 +29,13 @@ enum SalaryOrigin {
   unknown
 }
 
+enum JobSourceEvidence {
+  UNVERIFIED
+  LISTING_PRESENT
+  PROVIDER_CONFIRMED_OPEN
+  PROVIDER_CONFIRMED_CLOSED
+}
+
 enum RunStatus {
   pending
   running
@@ -60,10 +67,26 @@ model Job {
   createdAt      DateTime     @default(now()) @db.Timestamptz
   updatedAt      DateTime     @updatedAt @db.Timestamptz
 
+  sourceOccurrences JobSourceOccurrence[]
+
   @@unique([source, sourceJobId])
   @@index([dedupKey])
   @@index([fetchedAt])
   @@map("jobs")
+}
+
+model JobSourceOccurrence {
+  jobId         String
+  source        String
+  sourceOfferId String
+  publicUrl     String?
+  evidence      JobSourceEvidence @default(UNVERIFIED)
+  observedAt    DateTime          @db.Timestamptz
+  job           Job               @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@id([source, sourceOfferId])
+  @@index([jobId])
+  @@map("job_source_occurrences")
 }
 
 model FetchRun {

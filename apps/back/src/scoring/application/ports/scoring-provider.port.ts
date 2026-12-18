@@ -7,6 +7,12 @@ export interface ScoringPreferences {
   readonly documentedExperience?: RoleExperience | undefined;
 }
 
+export class ScoringProviderOverloadedError extends Error {
+  constructor(readonly status: 429 | 503, readonly retryAfter: string | null) {
+    super(`Scoring provider temporarily unavailable (${status})`);
+  }
+}
+
 export interface ScoringProviderPort {
   /**
    * One call scores a whole batch: the CV is sent once alongside every job

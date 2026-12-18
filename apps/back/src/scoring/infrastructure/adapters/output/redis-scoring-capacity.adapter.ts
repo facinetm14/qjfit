@@ -10,7 +10,7 @@ import type {
   ScoringCapacityState,
 } from "../../../domain/scoring-capacity.js";
 
-import type { CapacityAvailability, ScoringAvailabilityReader } from "../../../application/ports/scoring-availability.port.js";
+import type { CapacityAvailability, ScoringCallDecision, ScoringCapacityPort } from "../../../application/ports/scoring-availability.port.js";
 
 const MAX_CAS_ATTEMPTS = 16;
 const INSPECTION_TIMEOUT_MS = 1_500;
@@ -35,9 +35,6 @@ const compareAndSwap = `
 `;
 
 type RedisCommands = Pick<Redis, "get" | "eval">;
-type CallDecision =
-  | { readonly allowed: true; readonly probeId?: string }
-  | { readonly allowed: false; readonly availability: CapacityAvailability };
 
 interface StoredCapacity {
   readonly revision: number;
@@ -70,7 +67,7 @@ function readState(raw: string | null): StoredCapacity | null {
  * Use a durable Redis deployment for quotas that must survive a restart.
  * This adapter does not store CV text or provider credentials.
  */
-export class RedisScoringCapacityAdapter implements ScoringAvailabilityReader {
+export class RedisScoringCapacityAdapter implements ScoringCapacityPort {
   private pendingInspection: Promise<CapacityAvailability> | undefined;
 
   constructor(
@@ -111,10 +108,10 @@ export class RedisScoringCapacityAdapter implements ScoringAvailabilityReader {
     }
   }
 
-  async acquire(input: { readonly requestId: string; readonly hasOffers: boolean }): Promise<CallDecision> {
+  async acquire(input: { readonly requestId: string; readonly hasOffers: boolean }): Promise<ScoringCallDecision> {
     if (!input.hasOffers) return { allowed: false, availability: await this.inspect() };
     try {
-      return await this.transact<CallDecision>((current, now) => {
+      return await this.transact<ScoringCallDecision>((current, now) => {
         const decision = acquireScoringCall(current, this.settings, { ...input, now });
         if (!decision.allowed) {
           return { result: { allowed: false, availability: decision.availability } };
@@ -125,7 +122,7 @@ export class RedisScoringCapacityAdapter implements ScoringAvailabilityReader {
         return { next: decision.state, result };
       });
     } catch {
-      return this.settings.publicZeroBudget
+      return this.mustFailClosed()
         ? { allowed: false, availability: this.unavailable() }
         : { allowed: true };
     }
@@ -158,8 +155,13 @@ export class RedisScoringCapacityAdapter implements ScoringAvailabilityReader {
     }
   }
 
+  private mustFailClosed(): boolean {
+    // A personal operator's explicit ceiling is also binding during outages.
+    return this.settings.publicZeroBudget || this.settings.dailyCalls !== null;
+  }
+
   private unavailable(): CapacityAvailability {
-    return this.settings.publicZeroBudget
+    return this.mustFailClosed()
       ? { status: "capacity-unavailable", retryAt: this.now() + OUTAGE_RETRY_MS }
       : { status: "available" };
   }

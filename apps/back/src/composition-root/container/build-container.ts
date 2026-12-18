@@ -20,7 +20,7 @@ export function buildContainer(config: AppConfig, logger: Logger): Container {
   bindConnectors(container, config);
   bindRepositories(container);
   bindCvParsing(container);
-  bindRateLimiting(container);
+  bindRateLimiting(container, config);
   bindMatchTicketStore(container);
   bindScoring(container, config);
   bindScoringCapacity(container, config);

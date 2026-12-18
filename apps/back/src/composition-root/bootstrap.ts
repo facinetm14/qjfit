@@ -1,4 +1,5 @@
 import { createApp } from "./app.js";
+import { scoringCapacityIsEnforced, scoringIpQuotaIsEnabled } from "./config.js";
 import {
   createSchedulerFromEnv,
   type CreateSchedulerFromEnvDeps,
@@ -24,6 +25,10 @@ export function bootstrap(deps: CreateSchedulerFromEnvDeps = {}): void {
 
   const app = createApp(logger, {
     scoringAvailability: container.get<ScoringAvailabilityReader>(TYPES.ScoringCapacity),
+    scoringAvailabilityPolicy: {
+      enforced: scoringCapacityIsEnforced(config),
+      ipQuotaEnabled: scoringIpQuotaIsEnabled(config),
+    },
     createMatchRequestUseCase: container.get<CreateMatchRequestUseCase>(
       TYPES.CreateMatchRequestUseCase,
     ),

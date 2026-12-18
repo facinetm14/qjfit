@@ -76,8 +76,11 @@ GET {{baseUrl}}/api/match/{{ticketId}}
 
 ### Read-only scoring availability before CV upload (ticket #55)
 # 200 {status: available|reserved|daily-limit|suspended|checking, retryAt?: UTC ISO, probeAvailable?: boolean}
+# Includes enforced and ipQuotaEnabled in the running app; ignore non-enforced restrictions.
 # 503 {status: capacity-unavailable, retryAt: UTC ISO} with Retry-After.
 # No reservation and no upload/analysis/provider call is performed by this route.
-# Operator mode/ceilings are configured with SCORING_CAPACITY_*; this draft
-# preflight does not yet enforce a quota on POST /api/match or provider calls.
+# Public mode enforces admission on nonempty provider batches. Existing self-hosted
+# instances keep their behavior until SCORING_CAPACITY_RUNTIME_ENABLED=true.
+# A capacity refusal with zero valid scores returns the visitor's attempt.
+# Explicitly configured self-hosting disables the daily IP quota unless opted in; upload burst limits remain.
 GET {{baseUrl}}/api/scoring/availability

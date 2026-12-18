@@ -1,7 +1,7 @@
 import { inject, injectable } from "inversify";
 import type { Logger } from "pino";
 import { z } from "zod";
-import type { ScoringPreferences, ScoringProviderPort } from "../../../application/ports/scoring-provider.port.js";
+import { ScoringProviderOverloadedError, type ScoringPreferences, type ScoringProviderPort } from "../../../application/ports/scoring-provider.port.js";
 import { MAX_SKILL_EVIDENCE_EXCERPT_LENGTH, MAX_SKILL_EVIDENCE_PER_JOB } from "../../../domain/score.entity.js";
 import { buildJobDescriptionContext } from "../../../domain/job-description-context.js";
 import { explicitJobMinimumExperienceMonths } from "@jobs/domain/job-minimum-experience.js";
@@ -11,6 +11,7 @@ import { TYPES } from "@composition-root/container/types.js";
 type FetchResponse = {
   ok: boolean;
   status: number;
+  readonly headers?: Pick<Headers, "get">;
   json(): Promise<unknown>;
 };
 
@@ -167,6 +168,9 @@ export class OpenRouterScoringProviderAdapter implements ScoringProviderPort {
     });
 
     if (!response.ok) {
+      if (response.status === 429 || response.status === 503) {
+        throw new ScoringProviderOverloadedError(response.status, response.headers?.get("retry-after") ?? null);
+      }
       throw new Error(`OpenRouter scoring request failed with status ${response.status}`);
     }
 

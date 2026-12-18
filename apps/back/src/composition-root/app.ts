@@ -7,10 +7,11 @@ import type { PreviewCvTextUseCase } from '@cv/application/usecases/preview-cv-t
 import type { CvUploadRateLimiterPort } from '@rate-limiting/application/ports/cv-upload-rate-limiter.port.js';
 import { createMatchRouter } from '@match/infrastructure/adapters/input/rest/match.controller.js';
 import type { ScoringAvailabilityReader } from '@scoring/application/ports/scoring-availability.port.js';
-import { createScoringAvailabilityRouter } from '@scoring/infrastructure/adapters/input/rest/scoring-availability.controller.js';
+import { createScoringAvailabilityRouter, type ScoringAvailabilityPolicy } from '@scoring/infrastructure/adapters/input/rest/scoring-availability.controller.js';
 
 export interface AppDependencies {
   readonly scoringAvailability?: ScoringAvailabilityReader;
+  readonly scoringAvailabilityPolicy?: ScoringAvailabilityPolicy;
   readonly createMatchRequestUseCase: CreateMatchRequestUseCase;
   readonly previewCvTextUseCase: PreviewCvTextUseCase;
   readonly cvUploadRateLimiter: CvUploadRateLimiterPort;
@@ -44,7 +45,7 @@ export function createApp(logger: Logger, deps: AppDependencies) {
   });
 
   if (deps.scoringAvailability) {
-    app.use('/api/scoring/availability', createScoringAvailabilityRouter(deps.scoringAvailability));
+    app.use('/api/scoring/availability', createScoringAvailabilityRouter(deps.scoringAvailability, deps.scoringAvailabilityPolicy));
   }
   app.use('/api/match', createMatchRouter(deps));
 

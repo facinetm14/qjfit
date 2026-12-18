@@ -1,6 +1,7 @@
 import { Container } from "inversify";
 import { TYPES } from "@composition-root/container/types.js";
 import { OpenRouterScoringProviderAdapter } from "./openrouter-scoring-provider.adapter.js";
+import { ScoringProviderOverloadedError } from "../../../application/ports/scoring-provider.port.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 
 function job(id: string, overrides: Partial<Job> = {}): Job {
@@ -218,5 +219,17 @@ describe("OpenRouterScoringProviderAdapter", () => {
       { generationId: "chatcmpl-123", model: "openai/gpt-4", costCredits: 0.0012 },
       "OpenRouter scoring usage",
     );
+  });
+});
+
+describe("OpenRouter overload signals", () => {
+  it.each([[429, "90"], [503, null]] as const)("preserves status %i and Retry-After without reading the raw body", async (status, retryAfter) => {
+    const json = jest.fn(async () => { throw new Error("never read response body"); });
+    const headers = new Headers(retryAfter === null ? {} : { "Retry-After": retryAfter });
+    const fetcher = jest.fn(async () => ({ ok: false, status, headers, json }));
+    const request = buildAdapter(fetcher).scoreBatch("CV fictif", [job("job-1")]);
+    await expect(request).rejects.toBeInstanceOf(ScoringProviderOverloadedError);
+    await expect(request).rejects.toMatchObject({ status, retryAfter });
+    expect(json).not.toHaveBeenCalled();
   });
 });

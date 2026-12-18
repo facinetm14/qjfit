@@ -107,3 +107,13 @@ describe("Redis preflight under a stalled connection", () => {
     }
   });
 });
+
+it("honors an explicit personal ceiling rather than failing open during Redis downtime", async () => {
+  const capacity = new RedisScoringCapacityAdapter(
+    { get: async () => { throw new Error("offline"); }, eval: async () => { throw new Error("unexpected write"); } },
+    scoringCapacitySettings({ mode: "self-hosted", model: "owner/model", dailyCalls: 2 }),
+    "personal-test", () => start,
+  );
+  expect((await capacity.acquire({ requestId: "request", hasOffers: true })).allowed).toBe(false);
+  await expect(capacity.inspect()).resolves.toMatchObject({ status: "capacity-unavailable" });
+});
