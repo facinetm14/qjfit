@@ -1,0 +1,27 @@
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+jobs:
+  angular-title:
+    name: Angular PR title
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the pull request title
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+          const { pull_request } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+          const title = pull_request?.title;
+          const angular = /^(?:build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(?:\([a-z0-9][a-z0-9._/-]*\))?!?: \S.*$/u;
+          if (typeof title !== 'string' || title !== title.trim() ||
+              /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(title) || !angular.test(title)) {
+            console.error('Titre attendu : type(scope): sujet. Exemple : fix(ops): fiabiliser le CD');
+            process.exitCode = 1;
+          }
+          JS

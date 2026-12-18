@@ -6,6 +6,12 @@ GitHub Actions lance le CD quand **un nouveau tag `v*.*.*` est poussé sur GitHu
 
 Le CD réutilise la même CI que les PR : lint, types, PostgreSQL, Redis, migrations, tests et validation du Compose. Les trois images sont publiées sur GHCR avec le SHA et le tag de version. Le VPS tire exclusivement les images au SHA de ce commit. Les déploiements ne se chevauchent pas.
 
+## Titres de PR et notes de release
+
+Nommer les PR au format Angular `type(scope): sujet`. Le scope est facultatif. Exemples : `fix(ops): fiabiliser le CD`, `docs: préciser la procédure`, `feat(api)!: changer le contrat`. Le check **Angular PR title** se relance quand le titre est modifié.
+
+Après un déploiement vérifié par HTTPS, le CD prépare un **brouillon** dans GitHub Releases pour le tag existant. Les notes générées par GitHub résument les PR fusionnées ; vérifier les changements incompatibles et les consignes de migration avant de publier. Un brouillon ou une release existante n'est jamais écrasé. Si la préparation des notes échoue, GitHub signale l'échec de ce job ; l'application a déjà été déployée et n'est pas restaurée automatiquement.
+
 ## Préparer le VPS
 
 - Docker Compose v2.32.4 ou plus récent ; l'utilisateur SSH doit pouvoir l'exécuter et lire les trois images GHCR.

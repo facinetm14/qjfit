@@ -135,6 +135,7 @@ OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
 ### Git
 
 - Commit messages follow Conventional Commits: `feat:`, `fix:`, `chore:`, `test:`, `docs:`
+- PR titles use Angular-style Conventional Commits: `type(scope): subject` (optional scope; use `!` before `:` for a breaking change). Examples: `fix(ops): fiabiliser le CD`, `feat(api)!: modifier le contrat`.
 - One logical change per commit
 - Never commit to `main` directly — use feature branches and PRs (even when working solo, for CI to trigger)
 - **Always create a new branch before starting work on an issue** — never implement directly on `master`/`main` or reuse a branch left over from a previous, unrelated issue.
