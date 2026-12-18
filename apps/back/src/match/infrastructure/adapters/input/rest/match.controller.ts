@@ -1,5 +1,7 @@
 import { Router, text, type NextFunction, type Request, type Response } from "express";
 import multer from "multer";
+import { ZodError } from "zod";
+import { parseSearchCriteria } from "../../../../domain/match-criteria.js";
 import type { CreateMatchRequestUseCase } from "../../../../application/usecases/create-match-request.usecase.js";
 import type { GetMatchTicketUseCase } from "../../../../application/usecases/get-match-ticket.usecase.js";
 import type { PreviewCvTextUseCase } from "@cv/application/usecases/preview-cv-text.usecase.js";
@@ -68,12 +70,12 @@ export function createMatchRouter(deps: MatchControllerDependencies): Router {
           return;
         }
 
-        const { markdown } = await deps.previewCvTextUseCase.execute({
+        const preview = await deps.previewCvTextUseCase.execute({
           cvFile: { buffer: req.file.buffer, mimeType: req.file.mimetype },
         });
 
         res.setHeader("Cache-Control", "no-store");
-        res.status(200).json({ markdown });
+        res.status(200).json(preview);
       } catch (error) {
         next(error);
       }
@@ -87,8 +89,11 @@ export function createMatchRouter(deps: MatchControllerDependencies): Router {
     upload.single("cv"),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const cvInput = req.is("text/plain")
+        const legacyText = req.is("text/plain");
+        const editedCv = !legacyText && typeof req.body?.cvMarkdown === "string" ? req.body.cvMarkdown : undefined;
+        const cvInput = legacyText
           ? { cvMarkdown: typeof req.body === "string" ? req.body : "" }
+          : editedCv !== undefined ? { cvMarkdown: editedCv }
           : req.file && { cvFile: { buffer: req.file.buffer, mimeType: req.file.mimetype } };
         if (!cvInput) {
           res.status(400).json({ error: "A CV file is required." });
@@ -99,6 +104,7 @@ export function createMatchRouter(deps: MatchControllerDependencies): Router {
           ...cvInput,
           ip: req.ip ?? "unknown",
           now: new Date(),
+          criteria: parseSearchCriteria(legacyText ? {} : req.body ?? {}),
         });
 
         res.status(202).json({ ticketId, remaining });
@@ -141,6 +147,10 @@ function matchErrorHandler(
   res: Response,
   next: NextFunction,
 ): void {
+  if (error instanceof ZodError) {
+    res.status(400).json({ error: "Les critères de recherche sont invalides." });
+    return;
+  }
   if (
     error instanceof UnsupportedCvFileTypeError ||
     error instanceof CvFileTooLargeError ||

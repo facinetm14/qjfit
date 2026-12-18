@@ -1,99 +1,115 @@
 <template>
-  <div class="filters">
-    <div class="filter-group" data-tab="score">
-      <label for="scoreRange" style="margin-bottom: 2px">Minimum score</label>
-      <input
-        id="scoreRange"
-        type="range"
-        min="0"
-        max="100"
-        step="5"
-        :value="minScore"
-        @input="$emit('update:minScore', Number(($event.target as HTMLInputElement).value))"
-      />
-      <div class="range-value"><span>{{ minScore }}</span><span>100</span></div>
-    </div>
-
-    <div class="filter-group" data-tab="source">
-      <label v-for="value in sourceOptions" :key="value">
-        <input type="checkbox" :checked="sources.includes(value)" @change="$emit('toggle-source', value)" />
-        {{ sourceLabel(value) }}
-      </label>
-    </div>
-
-    <div class="filter-group" data-tab="contract">
-      <div class="chip-row">
-        <button
-          v-for="value in contractOptions"
-          :key="value"
-          type="button"
-          class="chip-toggle"
-          :aria-pressed="contracts.includes(value)"
-          @click="$emit('toggle-contract', value)"
-        >
-          {{ value }}
-        </button>
+  <details class="controls">
+    <summary>Filtrer les offres</summary>
+    <div class="filters">
+      <div class="filter-group">
+        <label :for="scoreId" style="margin-bottom: 2px">Note minimum</label>
+        <input
+          :id="scoreId"
+          type="range"
+          min="0"
+          max="100"
+          step="5"
+          :value="minScore"
+          @input="$emit('update:minScore', Number(($event.target as HTMLInputElement).value))"
+        />
+        <div class="range-value"><span>{{ minScore }}</span><span>100</span></div>
       </div>
-    </div>
 
-    <div class="filter-group" data-tab="posted">
-      <div class="chip-row">
-        <button
-          v-for="value in recencyOptions"
-          :key="value"
-          type="button"
-          class="chip-toggle"
-          :aria-pressed="recencyWindow === value"
-          @click="$emit('update:recencyWindow', value)"
-        >
-          {{ recencyWindowLabel(value) }}
-        </button>
-      </div>
-    </div>
+      <fieldset v-if="!example">
+        <legend>Source</legend>
+        <label v-for="value in sourceOptions" :key="value">
+          <input type="checkbox" :checked="sources.includes(value)" @change="$emit('toggle-source', value)" />
+          {{ sourceLabel(value) }}
+        </label>
+      </fieldset>
 
-    <div class="filter-group" data-tab="remote">
-      <div class="chip-row">
-        <button
-          v-for="value in remoteOptions"
-          :key="value"
-          type="button"
-          class="chip-toggle"
-          :aria-pressed="remotePolicies.includes(value)"
-          @click="$emit('toggle-remote', value)"
-        >
-          {{ remotePolicyLabel(value) }}
-        </button>
+      <fieldset>
+        <legend>Contrat</legend>
+        <div class="chip-row">
+          <button
+            v-for="value in contractOptions"
+            :key="value"
+            type="button"
+            class="chip-toggle"
+            :aria-pressed="contracts.includes(value)"
+            @click="$emit('toggle-contract', value)"
+          >
+            {{ value }}
+          </button>
+        </div>
+      </fieldset>
+
+      <div v-if="!example" class="field">
+        <label :for="recencyId">Période de collecte</label>
+        <select :id="recencyId" :value="recencyWindow" @change="updateRecency">
+          <option v-for="value in recencyOptions" :key="value" :value="value">
+            {{ recencyLabels[value] }}
+          </option>
+        </select>
       </div>
+
+      <fieldset>
+        <legend>Mode de travail</legend>
+        <div class="chip-row">
+          <button
+            v-for="value in remoteOptions"
+            :key="value"
+            type="button"
+            class="chip-toggle"
+            :aria-pressed="remotePolicies.includes(value)"
+            @click="$emit('toggle-remote', value)"
+          >
+            {{ remoteLabels[value] }}
+          </button>
+        </div>
+      </fieldset>
     </div>
-  </div>
+  </details>
 </template>
 
 <script setup lang="ts">
+import { useId } from 'vue';
 import type { ContractType, JobSource, RecencyWindow, RemotePolicy } from '../types/job.js';
 import {
   ALL_CONTRACTS,
   ALL_RECENCY_WINDOWS,
   ALL_REMOTE,
   ALL_SOURCES,
-  recencyWindowLabel,
-  remotePolicyLabel,
   sourceLabel
 } from '../types/job.js';
 
-defineProps<{
+interface Props {
+  example: boolean;
   minScore: number;
   sources: readonly JobSource[];
   contracts: readonly ContractType[];
   remotePolicies: readonly RemotePolicy[];
   recencyWindow: RecencyWindow;
-}>();
-defineEmits<{
+}
+
+defineProps<Props>();
+const emit = defineEmits<{
   (e: 'update:minScore', value: number): void;
   (e: 'toggle-source', value: JobSource): void;
   (e: 'toggle-contract', value: ContractType): void;
   (e: 'toggle-remote', value: RemotePolicy): void;
   (e: 'update:recencyWindow', value: RecencyWindow): void;
 }>();
+
+const scoreId = useId();
+const recencyId = useId();
+const remoteLabels: Readonly<Record<RemotePolicy, string>> = {
+  Full: 'Télétravail complet', Hybrid: 'Hybride', OnSite: 'Sur site', Unknown: 'Non renseigné'
+};
+const recencyLabels: Readonly<Record<RecencyWindow, string>> = {
+  all: 'Toutes les dates', '24h': '24 dernières heures', '3d': '3 derniers jours',
+  '7d': '7 derniers jours', '14d': '14 derniers jours'
+};
+
+function updateRecency(event: Event) {
+  emit('update:recencyWindow', (event.currentTarget as HTMLSelectElement).value as RecencyWindow);
+}
 
 const sourceOptions = ALL_SOURCES;
 const contractOptions = ALL_CONTRACTS;
@@ -102,80 +118,32 @@ const recencyOptions = ALL_RECENCY_WINDOWS;
 </script>
 
 <style scoped>
-.filters {
-  position: sticky;
-  top: var(--space-6);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
+.filters { align-items: start; }
+.filter-group, fieldset {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
 }
-.filter-group {
-  background: var(--paper-100);
-  border-radius: 2px 8px 8px 8px;
-  position: relative;
-  padding: var(--space-4);
-}
-.filter-group::before {
-  content: attr(data-tab);
-  position: absolute;
-  top: -1.6rem;
-  left: 0;
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.1em;
-  color: var(--paper-muted);
-  background: var(--paper-200);
-  padding: 3px 10px;
-  border-radius: 4px 4px 0 0;
-}
-.filter-group label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: 0.85rem;
-  color: var(--paper-ink);
-  margin-bottom: var(--space-2);
-  cursor: pointer;
-}
-.filter-group label:last-child {
-  margin-bottom: 0;
-}
-.filter-group input[type='checkbox'] {
-  accent-color: var(--stamp-blue);
-}
-.filter-group input[type='range'] {
-  width: 100%;
-  accent-color: var(--stamp-blue);
-}
-.range-value {
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  color: var(--paper-muted);
-  display: flex;
-  justify-content: space-between;
-  margin-top: 2px;
-}
-
-.chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
+.filter-group label, legend { font-weight: 620; }
+fieldset { margin: 0; }
+fieldset label { display: flex; align-items: center; gap: 8px; }
+input[type='checkbox'], input[type='range'] { accent-color: var(--accent); }
+input[type='checkbox'] { min-height: 24px; }
+input[type='range'] { display: block; padding: 0; min-height: 24px; }
+.range-value, .chip-row { display: flex; gap: 8px; }
+.range-value { justify-content: space-between; color: var(--muted); }
+.chip-row { flex-wrap: wrap; }
 .chip-toggle {
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  letter-spacing: 0.02em;
-  border: 1px solid var(--paper-line);
-  background: transparent;
-  color: var(--paper-ink);
-  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  min-height: 36px;
   padding: 4px 10px;
-  cursor: pointer;
-  transition: all 0.15s ease;
 }
 .chip-toggle[aria-pressed='true'] {
-  background: var(--stamp-blue);
-  border-color: var(--stamp-blue);
-  color: var(--cream-text);
+  background: var(--soft);
+  border-color: var(--accent);
 }
 </style>

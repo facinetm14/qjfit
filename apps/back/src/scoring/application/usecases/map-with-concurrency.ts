@@ -17,7 +17,7 @@ export async function mapWithConcurrency<T, R>(
   let nextIndex = 0;
 
   async function worker(): Promise<void> {
-    for (;;) {
+    while (true) {
       const index = nextIndex;
       nextIndex += 1;
       if (index >= items.length) {

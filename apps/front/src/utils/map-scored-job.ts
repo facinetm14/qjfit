@@ -19,6 +19,7 @@ export function toMatchedJob(scoredJob: ApiScoredJob, now: Date): MatchedJob {
     score: scoredJob.score,
     rankingScore: scoredJob.rankingScore,
     daysAgo: daysSince(new Date(scoredJob.job.fetchedAt), now),
+    ...(scoredJob.job.publishedAt ? { publishedAt: scoredJob.job.publishedAt } : {}),
     summary: scoredJob.summary,
     reasons: scoredJob.matchReasons,
     gaps: scoredJob.missingSkills,

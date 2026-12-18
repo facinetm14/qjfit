@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { matchesSearchCriteria, type MatchCriteria } from "../../domain/match-criteria.js";
 import { inject, injectable } from "inversify";
 import type {
   RateLimiterPort,
@@ -32,6 +33,7 @@ import { PORT_TYPES } from "@shared/application/tokens.js";
 export type CreateMatchRequestInput = {
   readonly ip: string;
   readonly now: Date;
+  readonly criteria?: MatchCriteria;
 } & (
   | { readonly cvFile: CvFile; readonly cvMarkdown?: never }
   | { readonly cvMarkdown: string; readonly cvFile?: never }
@@ -108,7 +110,9 @@ export class CreateMatchRequestUseCase {
     refund: RefundMatchAttempt,
   ): Promise<void> {
     const text = input.cvFile ? await this.cvTextExtractor.extract(input.cvFile) : input.cvMarkdown;
-    const cvContext = extractCvContext(text);
+    const detected = extractCvContext(text);
+    const criteria = input.criteria ?? {};
+    const cvContext: CvContext = { ...detected, targetRole: criteria.targetRole ?? detected.targetRole, salaryFloor: criteria.minimumSalary ?? detected.salaryFloor };
     assertCvHasTitleSignal(cvContext);
     const cvMarkdown = input.cvFile
       ? buildAnonymizedMarkdownCv(text)
@@ -116,7 +120,7 @@ export class CreateMatchRequestUseCase {
     await this.matchTicketStore.createPending(ticketId, input.now);
 
     queueMicrotask(() => {
-      this.runMatchPipeline(ticketId, cvContext, cvMarkdown, input.now, refund).catch((error) => {
+      this.runMatchPipeline(ticketId, cvContext, cvMarkdown, input.now, refund, criteria).catch((error) => {
         this.logger.error({ ticketId, err: error }, "Match pipeline failed");
       });
     });
@@ -128,20 +132,22 @@ export class CreateMatchRequestUseCase {
     cvMarkdown: string,
     now: Date,
     refund: RefundMatchAttempt,
+    criteria: MatchCriteria,
   ): Promise<void> {
+    const scopedLocation = criteria.remotePolicy === "Full" ? null : cvContext.location;
     let scoring: MatchScoringResult;
     try {
       await this.ensureFreshJobPoolForSignature.execute({
-        querySignature: buildQuerySignature(cvContext),
+        querySignature: buildQuerySignature({ ...cvContext, location: scopedLocation }),
         now,
         query: {
           targetRole: cvContext.targetRole,
-          location: cvContext.location,
+          location: scopedLocation,
           contractTypes: cvContext.contractTypes,
         },
       });
       const jobs = await this.jobsRepository.findMany();
-      scoring = await this.scoreMatchCandidatesUseCase.execute({ cvContext, cvMarkdown, jobs, now });
+      scoring = await this.scoreMatchCandidatesUseCase.execute({ cvContext, cvMarkdown, jobs: jobs.filter((job) => matchesSearchCriteria(job, criteria, now)), now, ...(criteria.targetRole || criteria.minimumSalary !== undefined ? { preferences: { targetRole: criteria.targetRole, minimumSalary: criteria.minimumSalary } } : {}) });
     } catch (error) {
       const remaining = await this.refundAttempt(ticketId, refund);
       await this.matchTicketStore.markFailed(ticketId, toErrorMessage(error), remaining);

@@ -69,6 +69,35 @@ describe('submitCvMatch', () => {
     expect(result).toEqual({ kind: 'accepted', response: { ticketId: 'ticket-1', remaining: 1 } });
   });
 
+  it('posts reviewed text as plain text when no criteria are set', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(202, { ticketId: 'ticket-1', remaining: 1 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await submitCvMatch('## EXPÉRIENCE', { targetRole: '  ' });
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/match', {
+      method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: '## EXPÉRIENCE'
+    });
+  });
+
+  it.each([
+    [{ targetRole: ' Data Engineer ', publishedWithinHours: '48', remotePolicy: 'Full', minimumSalary: 45000 },
+      { targetRole: 'Data Engineer', publishedWithinHours: '48', remotePolicy: 'Full', minimumSalary: '45000' }],
+    [{ minimumSalary: 0 }, { minimumSalary: '0' }]
+  ] as const)('posts reviewed text and selected criteria as multipart data (%j)', async (criteria, fields) => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(202, { ticketId: 'ticket-1', remaining: 1 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await submitCvMatch('## TEXTE MODIFIÉ', criteria);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/match');
+    expect(init.method).toBe('POST');
+    expect(init.headers).toBeUndefined();
+    expect(init.body).toBeInstanceOf(FormData);
+    expect(Object.fromEntries((init.body as FormData).entries())).toEqual({ cvMarkdown: '## TEXTE MODIFIÉ', ...fields });
+  });
+
   it('returns a rate-limited result on 429', async () => {
     const fetchMock = vi
       .fn()
@@ -180,12 +209,14 @@ describe('fetchCvPreview', () => {
   });
 
   it('returns the exact markdown on 200', async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(200, { markdown: '## EXPERIENCE\n\nBackend Engineer' }));
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(200, {
+      markdown: '## EXPERIENCE\n\nBackend Engineer', targetRole: 'Backend Engineer'
+    }));
     vi.stubGlobal('fetch', fetchMock);
 
     const result = await fetchCvPreview(pdfFile());
 
-    expect(result).toEqual({ kind: 'ok', markdown: '## EXPERIENCE\n\nBackend Engineer' });
+    expect(result).toEqual({ kind: 'ok', markdown: '## EXPERIENCE\n\nBackend Engineer', targetRole: 'Backend Engineer' });
   });
 
   it('returns the server error message on a non-OK status', async () => {

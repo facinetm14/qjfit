@@ -4,6 +4,7 @@ import type {
   CvTextExtractorPort,
 } from "@cv/application/ports/cv-text-extractor.port.js";
 import { buildAnonymizedMarkdownCv } from "@cv/domain/convert-cv-to-markdown.js";
+import { extractCvContext } from "@cv/domain/extract-cv-context.js";
 import { validateCvUpload } from "@cv/domain/validate-cv-upload.js";
 import { EmptyCvTextError } from "@cv/domain/errors/empty-cv-text.error.js";
 import { PORT_TYPES } from "@shared/application/tokens.js";
@@ -14,6 +15,7 @@ export interface PreviewCvTextInput {
 
 export interface PreviewCvTextOutput {
   readonly markdown: string;
+  readonly targetRole: string | null;
 }
 
 /**
@@ -35,9 +37,10 @@ export class PreviewCvTextUseCase {
     });
 
     const text = await this.cvTextExtractor.extract(input.cvFile);
-    if (text.trim().length === 0) {
+    const markdown = buildAnonymizedMarkdownCv(text);
+    if (!markdown.trim()) {
       throw new EmptyCvTextError();
     }
-    return { markdown: buildAnonymizedMarkdownCv(text) };
+    return { markdown, targetRole: extractCvContext(markdown).targetRole };
   }
 }

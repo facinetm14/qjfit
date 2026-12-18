@@ -1,65 +1,173 @@
 <template>
-  <div class="atmosphere" aria-hidden="true" />
+  <a class="skip" href="#main" @click.prevent="main?.focus()">Aller au contenu</a>
+  <AppHeader :page="page" :analysis-link="analysisLink" />
+  <main id="main" ref="main" tabindex="-1">
+    <UploadPanel
+      v-if="page === 'accueil'"
+      :scanning="panel === 'scanning'"
+      :quota="quota"
+      :file-error="uploadError"
+      @files="selectFiles"
+    />
 
-  <AppHeader :checks-left="flow.checksLeft.value" />
+    <PreparationPanel
+      v-if="page === 'analysis' && selectedFile && panel === 'upload'"
+      :filename="selectedFile.name"
+      :loading="isPreviewLoading"
+      :markdown="previewMarkdown"
+      :detected-role="detectedRole"
+      :hidden-passages="hiddenPassages"
+      :error="previewError"
+      v-model:criteria="criteria"
+      @remove="removeFile"
+      @retry="preparePreview"
+      @submit="submit"
+      @edit="editPreviewText"
+      @hide="hidePreviewPassage"
+      @restore="restorePreviewPassage"
+    />
 
-  <main class="stage">
-    <div class="wrap">
-      <UploadPanel
-        v-if="flow.panel.value === 'upload'"
-        :file="flow.selectedFile.value"
-        :file-error="flow.fileError.value"
-        :pool-stats="flow.poolStats"
-        :is-preview-open="flow.isPreviewOpen.value"
-        :preview-markdown="flow.previewMarkdown.value"
-        :hidden-passages="flow.hiddenPassages.value"
-        :is-preview-loading="flow.isPreviewLoading.value"
-        :preview-error="flow.previewError.value"
-        @cv-uploaded="flow.selectFile"
-        @cv-submitted="flow.runCheck"
-        @cv-preview-toggled="flow.togglePreview"
-        @cv-preview-hidden="flow.hidePreviewPassage"
-        @cv-preview-restored="flow.restorePreviewPassage"
-      />
-      <ScanningPanel v-else-if="flow.panel.value === 'scanning'" />
-      <ResultsPanel
-        v-else-if="flow.panel.value === 'results'"
-        :jobs="flow.results.value"
-        :report="flow.report.value"
-        :attempt-returned="flow.attemptReturned.value"
-        @retry="flow.reset"
-      />
-      <LimitedPanel v-else-if="flow.panel.value === 'limited'" :reset-at="flow.resetAt.value ?? new Date()" />
-      <ErrorPanel
-        v-else-if="flow.panel.value === 'error'"
-        :message="flow.errorMessage.value ?? 'Something went wrong. Please try again.'"
-        :attempt-returned="flow.attemptReturned.value"
-        @retry="flow.reset"
-      />
-    </div>
+    <ScanningPanel v-if="page === 'analysis' && panel === 'scanning'" />
+    <ResultsPanel
+      v-if="panel === 'results'"
+      v-show="page === 'analysis'"
+      :jobs="results"
+      :report="report"
+      :attempt-returned="attemptReturned"
+      :quota="quota"
+      :example="false"
+    />
+    <LimitedPanel
+      v-if="page === 'analysis' && panel === 'limited' && resetAt"
+      :reset-at="resetAt"
+      :countdown="countdown"
+    />
+    <ErrorPanel
+      v-if="page === 'analysis' && panel === 'error'"
+      :message="errorMessage ?? 'Réessayez dans quelques instants.'"
+      :attempt-returned="attemptReturned"
+      :quota="quota"
+    />
+    <ResultsPanel v-if="exampleVisited" v-show="page === 'exemple'" :jobs="EXAMPLE_RANKING" example />
   </main>
-
-  <AppFooter />
+  <AppFooter :example="page === 'exemple'" />
 </template>
 
 <script setup lang="ts">
-import AppHeader from "./components/AppHeader.vue";
-import AppFooter from "./components/AppFooter.vue";
-import UploadPanel from "./components/UploadPanel.vue";
-import ScanningPanel from "./components/ScanningPanel.vue";
-import ResultsPanel from "./components/ResultsPanel.vue";
-import LimitedPanel from "./components/LimitedPanel.vue";
-import ErrorPanel from "./components/ErrorPanel.vue";
-import { useMatchFlow } from "./composables/useMatchFlow.js";
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import AppHeader from './components/AppHeader.vue';
+import AppFooter from './components/AppFooter.vue';
+import UploadPanel from './components/UploadPanel.vue';
+import PreparationPanel from './components/PreparationPanel.vue';
+import ScanningPanel from './components/ScanningPanel.vue';
+import ResultsPanel from './components/ResultsPanel.vue';
+import LimitedPanel from './components/LimitedPanel.vue';
+import ErrorPanel from './components/ErrorPanel.vue';
+import { EXAMPLE_RANKING } from './data/example-ranking.js';
+import { useCountdown } from './composables/useCountdown.js';
+import { useMatchFlow } from './composables/useMatchFlow.js';
+import { validateCvFile } from './utils/validate-cv-file.js';
+import type { SearchCriteria } from './types/search-criteria.js';
 
-const flow = useMatchFlow();
-</script>
+const {
+  panel, selectedFile, isPreviewLoading, previewMarkdown, previewError, hiddenPassages, detectedRole,
+  checksLeft, quotaKnown, resetAt, errorMessage, results, report, attemptReturned,
+  selectFile, preparePreview, runCheck, onQuotaReset, reset, editPreviewText, hidePreviewPassage, restorePreviewPassage
+} = useMatchFlow();
 
-<style scoped>
-.stage {
-  position: relative;
-  z-index: 1;
-  padding: var(--space-8) 0 var(--space-7);
-  min-height: 60vh;
+const main = ref<HTMLElement | null>(null);
+const route = ref(typeof window === 'undefined' ? '' : window.location.hash);
+const exampleVisited = ref(route.value === '#exemple');
+const uploadError = ref<string | null>(null);
+const criteria = ref<SearchCriteria>({});
+const quota = computed(() => {
+  if (!quotaKnown.value) return '2 essais par jour';
+  const suffix = checksLeft.value === 1 ? 'essai disponible' : 'essais disponibles';
+  return `${checksLeft.value} ${suffix}`;
+});
+const { label: countdown, start: startCountdown, stop: stopCountdown } = useCountdown('fr', onQuotaReset);
+
+const analysisLink = computed(() => {
+  if (panel.value === 'scanning') return '#analyse';
+  if (panel.value === 'results') return '#classement';
+  if (panel.value === 'limited') return '#quota';
+  if (panel.value === 'error') return '#erreur';
+  return selectedFile.value ? '#preparer' : null;
+});
+
+const analysisRoutes = ['#preparer', '#analyse', '#classement', '#quota', '#erreur'];
+const page = computed(() => {
+  if (route.value === '#exemple') return 'exemple';
+  if (analysisRoutes.includes(route.value) && analysisLink.value) return 'analysis';
+  return 'accueil';
+});
+
+function syncRoute() {
+  route.value = window.location.hash;
+  if (!analysisRoutes.includes(route.value)) return;
+  const destination = analysisLink.value ?? '#accueil';
+  if (route.value !== destination) {
+    window.history.replaceState(null, '', destination);
+    route.value = destination;
+  }
 }
-</style>
+
+function navigate(hash: string) {
+  window.location.hash = hash;
+  route.value = hash;
+}
+
+onMounted(() => {
+  syncRoute();
+  updatePage();
+  if (resetAt.value) startCountdown(resetAt.value);
+  window.addEventListener('hashchange', syncRoute);
+});
+onUnmounted(() => window.removeEventListener('hashchange', syncRoute));
+
+watch(analysisLink, syncRoute);
+watch(resetAt, (value) => {
+  if (value) startCountdown(value);
+  else stopCountdown();
+});
+watch([page, route], updatePage, { flush: 'post' });
+
+function updatePage() {
+  if (page.value === 'exemple') exampleVisited.value = true;
+  document.title = page.value === 'exemple' ? 'QJFit · Exemple de classement'
+    : route.value === '#classement' ? 'QJFit · Mon classement'
+    : route.value === '#preparer' ? 'QJFit · Préparer l’analyse'
+    : route.value === '#analyse' ? 'QJFit · Analyse en cours'
+    : route.value === '#quota' ? 'QJFit · Quota quotidien'
+    : route.value === '#erreur' ? 'QJFit · Erreur'
+    : 'QJFit · Accueil';
+  window.scrollTo(0, 0);
+  main.value?.focus({ preventScroll: true });
+}
+
+function selectFiles(files: FileList) {
+  if (panel.value === 'scanning') return;
+  const file = files[0];
+  if (files.length !== 1 || !file || !validateCvFile(file).valid) {
+    uploadError.value = 'Choisissez un seul fichier PDF ou DOCX de 5 Mo maximum.';
+    return;
+  }
+  uploadError.value = null;
+  criteria.value = {};
+  reset();
+  selectFile(file);
+  navigate('#preparer');
+  void preparePreview();
+}
+
+function removeFile() {
+  reset();
+  criteria.value = {};
+  navigate('#accueil');
+}
+
+function submit(searchCriteria: SearchCriteria) {
+  void runCheck(searchCriteria);
+  criteria.value = {};
+}
+</script>

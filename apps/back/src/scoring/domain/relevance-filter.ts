@@ -78,6 +78,10 @@ function hasLocationOverlap(cvContext: CvContext, job: Job): boolean {
   if (!cvContext.location) {
     return false;
   }
+  if (job.remotePolicy === "Full" &&
+    /\b(?:depuis|dans|partout en) (?:toute la France|France)|\bFrance entière\b/iu.test(job.description)) {
+    return true;
+  }
   const cvLocation = cvContext.location.toLowerCase();
   if (job.location.toLowerCase().includes(cvLocation)) {
     return true;
