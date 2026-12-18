@@ -32,6 +32,9 @@ function buildConfig(): AppConfig {
     ROLE_SIMILARITY_THRESHOLD: 0.25,
     SCORING_BATCH_SIZE: 50,
     SCORING_SINGLE_BATCH: false,
+    SCORING_CAPACITY_MODE: "self-hosted",
+    SCORING_CAPACITY_AFTERNOON_RESERVE: false,
+    SCORING_CAPACITY_IP_QUOTA: false,
     OPENROUTER_API_KEY: "test-key",
     OPENROUTER_MODEL: "minimax/minimax-m3:free",
     OPENROUTER_BASE_URL: "https://openrouter.ai/api/v1",
@@ -126,6 +129,9 @@ describe("buildContainer", () => {
     expect(
       container.get<FetchRunsRepositoryPort>(TYPES.FetchRunsRepository),
     ).toBe(container.get<FetchRunsRepositoryPort>(TYPES.FetchRunsRepository));
+    const capacity = container.get(TYPES.ScoringCapacity);
+    expect(capacity).toMatchObject({ inspect: expect.any(Function) });
+    expect(container.get(TYPES.ScoringCapacity)).toBe(capacity);
     expect(container.get(TYPES.FetchRunScheduler)).toBe(
       container.get(TYPES.FetchRunScheduler),
     );

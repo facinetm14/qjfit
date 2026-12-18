@@ -1,4 +1,4 @@
-import { loadConfig } from './config';
+import { loadConfig, resolveScoringCapacitySettings } from './config';
 
 describe('loadConfig', () => {
   it('throws when required variables are missing', () => {
@@ -252,5 +252,45 @@ describe('loadConfig', () => {
 
     expect(config.OPENROUTER_MODEL).toBe('z-ai/glm-5.2:free');
     expect(config.OPENROUTER_BASE_URL).toBe('https://example.com/api/v1');
+  });
+});
+
+describe('scoring capacity preflight configuration', () => {
+  const validEnv = {
+    DATABASE_URL: 'postgresql://QJFit:password@db:5432/QJFit',
+    REDIS_URL: 'redis://localhost:6379',
+    OPENROUTER_API_KEY: 'test-key',
+    PORT: '3000',
+    CORS_ORIGIN: 'http://localhost:5173',
+  };
+
+  it('does not silently activate public policy on an existing production VPS', () => {
+    const config = loadConfig({ ...validEnv, NODE_ENV: 'production', SCORING_CAPACITY_DAILY_CALLS: ' ' });
+    expect(resolveScoringCapacitySettings(config)).toEqual({
+      dailyCalls: null, reserveUntilAfternoon: false, ipQuotaEnabled: false, publicZeroBudget: false,
+    });
+  });
+
+  it('requires a pinned free model at the official endpoint when public mode is explicit', () => {
+    expect(() => loadConfig({ ...validEnv, SCORING_CAPACITY_MODE: 'public', OPENROUTER_MODEL: 'openai/some-model' }))
+      .toThrow('OPENROUTER_MODEL');
+    expect(() => loadConfig({ ...validEnv, SCORING_CAPACITY_MODE: 'public', OPENROUTER_BASE_URL: 'http://localhost:8080' }))
+      .toThrow('OPENROUTER_BASE_URL');
+    const config = loadConfig({ ...validEnv, SCORING_CAPACITY_MODE: 'public', SCORING_CAPACITY_DAILY_CALLS: '40' });
+    expect(resolveScoringCapacitySettings(config)).toEqual({
+      dailyCalls: 40, reserveUntilAfternoon: true, ipQuotaEnabled: true, publicZeroBudget: true,
+    });
+  });
+
+  it('rejects a self-hosted reserve without a daily ceiling and accepts explicit operator settings', () => {
+    expect(() => loadConfig({ ...validEnv, SCORING_CAPACITY_AFTERNOON_RESERVE: 'true' }))
+      .toThrow('SCORING_CAPACITY_DAILY_CALLS');
+    const config = loadConfig({
+      ...validEnv, SCORING_CAPACITY_DAILY_CALLS: '12',
+      SCORING_CAPACITY_AFTERNOON_RESERVE: 'true', SCORING_CAPACITY_IP_QUOTA: 'true',
+    });
+    expect(resolveScoringCapacitySettings(config)).toEqual({
+      dailyCalls: 12, reserveUntilAfternoon: true, ipQuotaEnabled: true, publicZeroBudget: false,
+    });
   });
 });

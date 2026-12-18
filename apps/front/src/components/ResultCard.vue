@@ -15,11 +15,23 @@
         </template>
         <template v-else>Collectée {{ relativeTime.format(-job.daysAgo, 'day') }}</template>
       </div>
+      <p v-if="publishedSalary"><b>Rémunération :</b> {{ publishedSalary }}</p>
+      <p v-if="salaryMinimumExplanation">{{ salaryMinimumExplanation }}</p>
       <p>{{ job.summary }}</p>
-      <template v-if="job.reasons.length">
+      <template v-if="job.skillEvidence === undefined && job.reasons.length">
         <b>Pourquoi cette note&nbsp;?</b>
         <p v-for="reason in job.reasons" :key="reason">{{ reason }}</p>
       </template>
+      <section v-if="job.skillEvidence !== undefined" aria-label="Preuves du CV">
+        <b>Preuves du CV</b>
+        <dl v-if="job.skillEvidence.length">
+          <div v-for="({ skill, level, excerpt }, index) in job.skillEvidence" :key="index">
+            <dt>{{ skill }} · Niveau estimé : {{ level }}</dt>
+            <dd><blockquote>{{ excerpt }}</blockquote></dd>
+          </div>
+        </dl>
+        <p v-else>Aucun extrait du CV vérifié.</p>
+      </section>
       <blockquote v-if="job.citation">
         «&nbsp;{{ job.citation }}&nbsp;» <small>— CV fictif</small>
       </blockquote>
@@ -40,6 +52,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import { explainSalaryMinimum, formatPublishedSalary } from '../utils/published-salary.js';
 import { remotePolicyLabel, scoreTier, sourceLabel, type MatchedJob } from '../types/job.js';
 
 interface Props {
@@ -57,6 +70,9 @@ const publicationDate = computed(() => {
     ? dateFormat.format(date)
     : null;
 });
+
+const publishedSalary = computed(() => formatPublishedSalary(props.job));
+const salaryMinimumExplanation = computed(() => explainSalaryMinimum(props.job, props.job.appliedMinimumSalary));
 
 const offerUrl = computed(() => {
   return /^https?:\/\//i.test(props.job.url) ? props.job.url : null;

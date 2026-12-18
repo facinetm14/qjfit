@@ -10,6 +10,7 @@ export const TYPES = {
   Config: Symbol.for("Config"),
   PrismaClient: Symbol.for("PrismaClient"),
   RedisClient: Symbol.for("RedisClient"),
+  ScoringCapacity: Symbol.for("ScoringCapacity"),
   FranceTravailConnectorOptions: Symbol.for("FranceTravailConnectorOptions"),
   FranceTravailAuthClientOptions: Symbol.for(
     "FranceTravailAuthClientOptions",

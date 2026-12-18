@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { matchesSearchCriteria, type MatchCriteria } from "../../domain/match-criteria.js";
 import { inject, injectable } from "inversify";
 import type {
@@ -17,6 +17,7 @@ import { CV_MAX_FILE_SIZE_BYTES } from "@cv/domain/cv-upload.entity.js";
 import { CvFileTooLargeError } from "@cv/domain/errors/cv-file-too-large.error.js";
 import { EmptyCvTextError } from "@cv/domain/errors/empty-cv-text.error.js";
 import { extractCvContext } from "@cv/domain/extract-cv-context.js";
+import { evaluateCvRoleExperience } from "@cv/domain/extract-role-experience.js";
 import { assertCvHasTitleSignal } from "@cv/domain/assert-cv-title-signal.js";
 import {
   buildAnonymizedMarkdownCv,
@@ -24,16 +25,19 @@ import {
 } from "@cv/domain/convert-cv-to-markdown.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
 import { MatchRateLimitExceededError } from "@rate-limiting/domain/errors/match-rate-limit-exceeded.error.js";
-import type { ScoreMatchCandidatesPort } from "@scoring/application/usecases/score-match-candidates.usecase.js";
+import type {
+  ScoreMatchCandidatesOutput,
+  ScoreMatchCandidatesPort,
+} from "@scoring/application/usecases/score-match-candidates.usecase.js";
 import { buildQuerySignature } from "@fetch-runs/domain/query-signature.js";
 import type { EnsureFreshJobPoolForSignaturePort } from "@fetch-runs/application/usecases/ensure-fresh-job-pool-for-signature.usecase.js";
-import type { MatchScoringResult } from "@scoring/domain/scored-job.entity.js";
 import { PORT_TYPES } from "@shared/application/tokens.js";
 
 export type CreateMatchRequestInput = {
   readonly ip: string;
   readonly now: Date;
   readonly criteria?: MatchCriteria;
+  readonly requestId?: string;
 } & (
   | { readonly cvFile: CvFile; readonly cvMarkdown?: never }
   | { readonly cvMarkdown: string; readonly cvFile?: never }
@@ -41,14 +45,25 @@ export type CreateMatchRequestInput = {
 
 export interface CreateMatchRequestOutput {
   readonly ticketId: string;
-  readonly remaining: number;
+  readonly remaining?: number;
 }
 
-function toErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
+export class MatchRequestConflictError extends Error {
+  constructor() {
+    super("This request identifier has already been used for a different submission.");
   }
-  return "Unknown error";
+}
+
+function matchFingerprint(input: CreateMatchRequestInput, requestId: string): string {
+  const criteria = input.criteria;
+  return createHash("sha256")
+    .update(JSON.stringify([
+      requestId, input.cvFile?.mimeType ?? "text",
+      criteria?.targetRole ?? null, criteria?.publishedWithinHours ?? null,
+      criteria?.remotePolicy ?? null, criteria?.minimumSalary ?? null,
+    ]))
+    .update(input.cvFile?.buffer ?? input.cvMarkdown ?? "")
+    .digest("hex");
 }
 
 @injectable()
@@ -88,20 +103,35 @@ export class CreateMatchRequestUseCase {
       }
     }
 
-    const decision = await this.rateLimiter.reserve(input.ip, input.now);
-    if (!decision.allowed) {
-      throw new MatchRateLimitExceededError(decision.resetAt);
+    const ticketId = randomUUID();
+    const fingerprint = input.requestId ? matchFingerprint(input, input.requestId) : undefined;
+    if (input.requestId && fingerprint) {
+      // Claim before charging. A replay returns the opaque server ticket only for the same payload.
+      const claim = await this.matchTicketStore.claimRequest(input.requestId, ticketId, fingerprint, input.now);
+      if (claim.kind === "conflict") throw new MatchRequestConflictError();
+      if (claim.kind === "replay") return { ticketId: claim.ticketId };
     }
 
-    const ticketId = randomUUID();
+    let refund: RefundMatchAttempt | undefined;
     try {
-      await this.startMatch(ticketId, input, decision.refund);
+      const decision = await this.rateLimiter.reserve(input.ip, input.now);
+      if (!decision.allowed) {
+        throw new MatchRateLimitExceededError(decision.resetAt);
+      }
+      refund = decision.refund;
+      await this.startMatch(ticketId, input, refund);
+      return { ticketId, remaining: decision.remaining };
     } catch (error) {
-      await this.refundAttempt(ticketId, decision.refund);
+      if (refund) await this.refundAttempt(refund);
+      if (input.requestId && fingerprint) {
+        try {
+          await this.matchTicketStore.discardClaim(input.requestId, ticketId, fingerprint, input.now);
+        } catch {
+          this.logger.error({}, "Could not release a pending match claim");
+        }
+      }
       throw error;
     }
-
-    return { ticketId, remaining: decision.remaining };
   }
 
   private async startMatch(
@@ -117,11 +147,18 @@ export class CreateMatchRequestUseCase {
     const cvMarkdown = input.cvFile
       ? buildAnonymizedMarkdownCv(text)
       : stripCvContactDetails(text);
-    await this.matchTicketStore.createPending(ticketId, input.now);
+    const documentedExperience = evaluateCvRoleExperience(cvMarkdown, cvContext.targetRole, input.now);
+    const signatureCvContext = {
+      ...cvContext,
+      seniority: documentedExperience.directMonths === null
+        ? null
+        : { minYears: documentedExperience.directMonths / 12, maxYears: null },
+    };
+    if (!input.requestId) await this.matchTicketStore.createPending(ticketId, input.now);
 
     queueMicrotask(() => {
-      this.runMatchPipeline(ticketId, cvContext, cvMarkdown, input.now, refund, criteria).catch((error) => {
-        this.logger.error({ ticketId, err: error }, "Match pipeline failed");
+      this.runMatchPipeline(ticketId, signatureCvContext, cvMarkdown, input.now, refund, criteria).catch(() => {
+        this.logger.error({ code: "match_pipeline_failed" }, "Match pipeline failed");
       });
     });
   }
@@ -135,7 +172,7 @@ export class CreateMatchRequestUseCase {
     criteria: MatchCriteria,
   ): Promise<void> {
     const scopedLocation = criteria.remotePolicy === "Full" ? null : cvContext.location;
-    let scoring: MatchScoringResult;
+    let scoring: ScoreMatchCandidatesOutput;
     try {
       await this.ensureFreshJobPoolForSignature.execute({
         querySignature: buildQuerySignature({ ...cvContext, location: scopedLocation }),
@@ -160,13 +197,14 @@ export class CreateMatchRequestUseCase {
           : {}),
       });
     } catch (error) {
-      const remaining = await this.refundAttempt(ticketId, refund);
-      await this.matchTicketStore.markFailed(ticketId, toErrorMessage(error), remaining);
+      const remaining = await this.refundAttempt(refund);
+      await this.matchTicketStore.markFailed(ticketId, "Match processing failed. Please try again.", remaining);
       throw error;
     }
 
-    const { sent, evaluated } = scoring.report;
-    const remaining = evaluated === 0 ? await this.refundAttempt(ticketId, refund) : undefined;
+    const { results, report, skillEvidenceByJob } = scoring;
+    const { sent, evaluated } = report;
+    const remaining = evaluated === 0 ? await this.refundAttempt(refund) : undefined;
     if (sent > 0 && evaluated === 0) {
       await this.matchTicketStore.markFailed(
         ticketId,
@@ -175,17 +213,24 @@ export class CreateMatchRequestUseCase {
       );
       return;
     }
-    await this.matchTicketStore.markCompleted(ticketId, scoring, remaining);
+    const completedReport = criteria.minimumSalary === undefined
+      ? report
+      : { ...report, appliedMinimumSalary: criteria.minimumSalary };
+    await this.matchTicketStore.markCompleted(
+      ticketId,
+      { results, report: completedReport },
+      remaining,
+      skillEvidenceByJob,
+    );
   }
 
   private async refundAttempt(
-    ticketId: string,
     refund: RefundMatchAttempt,
   ): Promise<number | undefined> {
     try {
       return await refund(new Date());
-    } catch (error) {
-      this.logger.error({ ticketId, err: error }, "Could not return the match attempt");
+    } catch {
+      this.logger.error({ code: "match_refund_failed" }, "Could not return the match attempt");
       return undefined;
     }
   }

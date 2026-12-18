@@ -1,3 +1,4 @@
+import { jobConditionsVersion } from "@jobs/domain/salary-evidence.js";
 import type {
   ContractType,
   Job,
@@ -18,6 +19,7 @@ interface PrismaJobRecord {
   readonly dedupKey: string;
   readonly fetchedAt: Date;
   readonly publishedAt?: Date | null;
+  readonly salaryLabel?: string | null;
   readonly salaryMin?: number | null;
   readonly salaryMax?: number | null;
 }
@@ -37,7 +39,9 @@ export function toDomainJob(record: PrismaJobRecord): Job {
     dedupKey: record.dedupKey,
     fetchedAt: record.fetchedAt,
     publishedAt: record.publishedAt ?? null,
+    ...(record.salaryLabel ? { salaryLabel: record.salaryLabel } : {}),
     salaryMin: record.salaryMin ?? null,
     salaryMax: record.salaryMax ?? null,
+    conditionsVersion: jobConditionsVersion(record),
   };
 }

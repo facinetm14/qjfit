@@ -27,6 +27,10 @@ export interface ApiJob {
   readonly dedupKey: string;
   readonly fetchedAt: string;
   readonly publishedAt?: string | null;
+  readonly conditionsVersion?: string;
+  readonly salaryLabel?: string;
+  readonly salaryMin?: number | null;
+  readonly salaryMax?: number | null;
 }
 
 export interface ApiScoredJob {
@@ -44,6 +48,13 @@ export interface ApiScoringReport {
   readonly eligible: number;
   readonly sent: number;
   readonly evaluated: number;
+  readonly appliedMinimumSalary?: number;
+}
+
+export interface ApiSkillEvidence {
+  readonly skill: string;
+  readonly level: string;
+  readonly excerpt: string;
 }
 
 export type ApiMatchTicket =
@@ -53,6 +64,7 @@ export type ApiMatchTicket =
       readonly status: 'completed';
       readonly createdAt: string;
       readonly results: readonly ApiScoredJob[];
+      readonly skillEvidenceByJob?: Readonly<Record<string, readonly ApiSkillEvidence[]>>;
       readonly report?: ApiScoringReport;
       readonly remaining?: number;
     }
@@ -66,7 +78,7 @@ export type ApiMatchTicket =
 
 export interface ApiCreateMatchResponse {
   readonly ticketId: string;
-  readonly remaining: number;
+  readonly remaining?: number;
 }
 
 export interface ApiCvPreviewResponse {

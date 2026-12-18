@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { scoringCapacitySettings } from "@scoring/domain/scoring-capacity.js";
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
@@ -47,6 +48,14 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((value) => value === "true"),
+  // No implicit switch to public mode, including on an existing VPS.
+  SCORING_CAPACITY_MODE: z.enum(["public", "self-hosted"]).default("self-hosted"),
+  SCORING_CAPACITY_DAILY_CALLS: z.preprocess(
+    (value) => typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  ),
+  SCORING_CAPACITY_AFTERNOON_RESERVE: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
+  SCORING_CAPACITY_IP_QUOTA: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
   // Real ScoringProviderPort adapter (issue #21, ADR 0020) — interim free
   // provider via OpenRouter, ahead of a later paid Claude-backed adapter.
   // No fallback provider, so this is hard-required at boot like the other
@@ -57,6 +66,25 @@ const envSchema = z.object({
 });
 
 export type AppConfig = Readonly<z.infer<typeof envSchema>>;
+
+export function resolveScoringCapacitySettings(config: AppConfig) {
+  const mode = config.SCORING_CAPACITY_MODE;
+  if (mode === "public" && config.OPENROUTER_BASE_URL.replace(/\/+$/, "") !== "https://openrouter.ai/api/v1") {
+    throw new Error("Invalid environment configuration: OPENROUTER_BASE_URL requires official HTTPS OpenRouter in public mode");
+  }
+  try {
+    return scoringCapacitySettings({
+      mode,
+      model: config.OPENROUTER_MODEL,
+      dailyCalls: config.SCORING_CAPACITY_DAILY_CALLS ?? null,
+      reserveUntilAfternoon: config.SCORING_CAPACITY_AFTERNOON_RESERVE,
+      ipQuotaEnabled: config.SCORING_CAPACITY_IP_QUOTA,
+    });
+  } catch {
+    // Only configuration names are reported; supplied values are never logged.
+    throw new Error("Invalid environment configuration: OPENROUTER_MODEL or SCORING_CAPACITY_DAILY_CALLS");
+  }
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   const parsed = envSchema.safeParse(env);
@@ -69,5 +97,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     );
   }
 
+  resolveScoringCapacitySettings(parsed.data);
   return parsed.data;
 }

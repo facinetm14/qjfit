@@ -11,7 +11,7 @@ import type {
   CvFile,
   CvTextExtractorPort,
 } from "@cv/application/ports/cv-text-extractor.port.js";
-import type { MatchTicketStorePort } from "@match/application/ports/match-ticket-store.port.js";
+import type { MatchRequestClaim, MatchTicketStorePort } from "@match/application/ports/match-ticket-store.port.js";
 import type { JobsRepositoryPort } from "@jobs/application/ports/jobs-repository.port.js";
 import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import type { Job } from "@jobs/domain/job.entity.js";
@@ -23,6 +23,8 @@ import {
   type ScoreMatchCandidatesPort,
 } from "@scoring/application/usecases/score-match-candidates.usecase.js";
 import type { ScoringProviderPort } from "@scoring/application/ports/scoring-provider.port.js";
+import { computeRelevanceScore } from "@scoring/domain/relevance-filter.js";
+import { StubScoringProviderAdapter } from "@scoring/infrastructure/adapters/output/stub-scoring-provider.adapter.js";
 import type {
   EnsureFreshJobPoolForSignatureInput,
   EnsureFreshJobPoolForSignaturePort,
@@ -95,8 +97,30 @@ class FakeCvTextExtractor implements CvTextExtractorPort {
 class FakeMatchTicketStore implements MatchTicketStorePort {
   private readonly tickets = new Map<string, MatchTicket>();
 
+  private readonly claims = new Map<string, { ticketId: string; fingerprint: string }>();
+
   async createPending(id: string, createdAt: Date): Promise<void> {
     this.tickets.set(id, { id, status: "pending", createdAt });
+  }
+
+  async claimRequest(requestId: string, ticketId: string, fingerprint: string, createdAt: Date): Promise<MatchRequestClaim> {
+    const claim = this.claims.get(requestId);
+    if (claim) {
+      return claim.fingerprint === fingerprint ? { kind: "replay", ticketId: claim.ticketId } : { kind: "conflict" };
+    }
+    this.claims.set(requestId, { ticketId, fingerprint });
+    await this.createPending(ticketId, createdAt);
+    return { kind: "created", ticketId };
+  }
+
+  async discardClaim(requestId: string, ticketId: string, fingerprint: string, createdAt: Date): Promise<void> {
+    const claim = this.claims.get(requestId);
+    const ticket = this.tickets.get(ticketId);
+    if (claim?.ticketId === ticketId && claim.fingerprint === fingerprint
+      && ticket?.status === "pending" && ticket.createdAt.getTime() === createdAt.getTime()) {
+      this.claims.delete(requestId);
+      this.tickets.delete(ticketId);
+    }
   }
 
   async markCompleted(id: string, scoring: MatchScoringResult, remaining?: number): Promise<void> {
@@ -340,6 +364,47 @@ describe("createApp", () => {
       expect(next.body.remaining).toBe(first.body.remaining);
     });
 
+    maybeIt("replays a lost match response without recapturing quota or running another pipeline", async () => {
+      const rateLimiter = new FakeRateLimiter();
+      const scoreMatchCandidates = new FakeScoreMatchCandidates();
+      const app = createApp(pino({ enabled: false }), buildDeps({ rateLimiter, scoreMatchCandidates }));
+      const id = "eaf24479-7335-4efa-bb78-c22e8228f85a";
+      const post = () => request(app).post("/api/match")
+        .set("Idempotency-Key", id).set("Content-Type", "text/plain")
+        .send("Backend Developer, Paris, CDI, 5 years of experience");
+      const [a, b] = await Promise.all([post(), post()]);
+      expect([a.status, b.status]).toEqual([202, 202]);
+      const ticketId: string = a.body.ticketId;
+      expect(ticketId).not.toBe(id);
+      expect(b.body.ticketId).toBe(ticketId);
+      const retry = await post();
+      expect(retry.status).toBe(202);
+      expect(retry.body.ticketId).toBe(ticketId);
+      const changed = await request(app).post("/api/match").set("Idempotency-Key", id)
+        .set("Content-Type", "text/plain").send("Data Analyst, Lyon, CDI");
+      expect(changed.status).toBe(409);
+      expect(changed.body.ticketId).toBeUndefined();
+      const differentCriteria = await request(app).post("/api/match").set("Idempotency-Key", id)
+        .field("cvMarkdown", "Backend Developer, Paris, CDI, 5 years of experience")
+        .field("targetRole", "Product Engineer");
+      expect(differentCriteria.status).toBe(409);
+      expect(differentCriteria.body.ticketId).toBeUndefined();
+      const ticket = await request(app).get(`/api/match/${ticketId}`);
+      expect(ticket.headers["cache-control"]).toBe("no-store");
+      expect(ticket.body.status).toBe("completed");
+      expect(rateLimiter.calls).toHaveLength(1);
+      expect(scoreMatchCandidates.calls).toHaveLength(1);
+    });
+
+    maybeIt("rejects a non-random request identifier before the daily quota", async () => {
+      const rateLimiter = new FakeRateLimiter();
+      const app = createApp(pino({ enabled: false }), buildDeps({ rateLimiter }));
+      const response = await request(app).post("/api/match").set("Idempotency-Key", "123")
+        .set("Content-Type", "text/plain").send("Backend Developer, Paris");
+      expect(response.status).toBe(400);
+      expect(rateLimiter.calls).toHaveLength(0);
+    });
+
     maybeIt("uses multipart search preferences before scoring and returns the qualifying offer", async () => {
       const current = new Date(Date.now() - 3_600_000);
       const jobs = [
@@ -373,6 +438,68 @@ describe("createApp", () => {
         results: [{ job: { id: "qualified", publishedAt: current.toISOString(), salaryMax: 45000 } }],
       });
     });
+
+    // The local editor sandbox may disallow listen(2), but the hosted CI runner
+    // supports an ephemeral loopback socket. Run the transport regression there.
+    (process.env.GITHUB_ACTIONS === "true" ? it : maybeIt)(
+      "uses the corrected role in collection and in deterministic pre-scoring for the same mixed-duty job",
+      async () => {
+        const cvMarkdown = "# Backend Engineer\n\nDévelopper des API en TypeScript et PostgreSQL.";
+        const job = buildJob({
+          id: "backend-with-limited-data-duties",
+          title: "Backend Engineer",
+          description: "Missions : Développer des API en TypeScript. Maintenir les services backend et PostgreSQL. " +
+            "Piloter ponctuellement un export data.",
+        });
+        const embedding = new StubEmbeddingProviderAdapter();
+        const provider = new StubScoringProviderAdapter();
+        const scoreBatch = jest.spyOn(provider, "scoreBatch");
+        const ensureFreshJobPool = new FakeEnsureFreshJobPoolForSignature();
+        const realScorer = new ScoreMatchCandidatesUseCase(
+          provider, embedding, new FakeLogger(),
+          { candidateLimit: 10, decayDays: 14, roleSimilarityThreshold: 0.25, batchSize: 4 },
+        );
+        const input = jest.spyOn(realScorer, "execute");
+        const app = createApp(pino({ enabled: false }), buildDeps({
+          jobs: [job], ensureFreshJobPool, scoreMatchCandidates: realScorer,
+        }));
+
+        async function submitRole(targetRole: string) {
+          const submitted = await request(app).post("/api/match")
+            .field("targetRole", targetRole)
+            .field("cvMarkdown", cvMarkdown);
+          expect(submitted.status).toBe(202);
+          await flushMicrotasks();
+          return request(app).get("/api/match/" + submitted.body.ticketId);
+        }
+
+        const backend = await submitRole("Backend Engineer");
+        const data = await submitRole("Data Engineer");
+        const expectedRoles = ["Backend Engineer", "Data Engineer"];
+        expect(ensureFreshJobPool.calls.map(call => call.querySignature)).toEqual([
+          "title:backend-engineer", "title:data-engineer",
+        ]);
+        expect(ensureFreshJobPool.calls.map(call => call.query.targetRole)).toEqual(expectedRoles);
+        expect(input.mock.calls.map(([call]) => call.cvContext.targetRole)).toEqual(expectedRoles);
+        expect(scoreBatch.mock.calls).toEqual(expectedRoles.map(targetRole => [
+          cvMarkdown, [job], { targetRole },
+        ]));
+
+        const [backendInput, dataInput] = input.mock.calls.map(([call]) => call.cvContext);
+        const backendRelevance = await computeRelevanceScore(backendInput!, job, embedding, 0.25);
+        const dataRelevance = await computeRelevanceScore(dataInput!, job, embedding, 0.25);
+        expect(backendRelevance).toBeGreaterThan(dataRelevance);
+        expect(dataRelevance).toBeGreaterThan(0);
+
+        expect(backend.body).toMatchObject({ status: "completed", report: { eligible: 1, sent: 1, evaluated: 1 } });
+        expect(data.body).toMatchObject({ status: "completed", report: { eligible: 1, sent: 1, evaluated: 1 } });
+        expect(backend.body.results[0].job.id).toBe(job.id);
+        expect(data.body.results[0].job.id).toBe(job.id);
+        // The real offline stub hashes the job ID; it intentionally cannot
+        // support any claim about preference-aware *final* model scores.
+        expect(backend.body.results[0].score).toBe(data.body.results[0].score);
+      },
+    );
 
     it("previews the exact provider markdown without consuming a daily attempt", async () => {
       const logger = pino({ enabled: false });

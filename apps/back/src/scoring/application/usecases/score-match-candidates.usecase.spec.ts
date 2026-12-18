@@ -299,7 +299,7 @@ describe("ScoreMatchCandidatesUseCase", () => {
     const bad = buildJob({ id: "bad" });
     const scoringProvider: ScoringProviderPort = {
       scoreBatch: async () => {
-        throw new Error("provider unavailable");
+        throw new Error("Maintenu trois API en TypeScript.");
       },
     };
     const logger = new FakeLogger();
@@ -312,14 +312,17 @@ describe("ScoreMatchCandidatesUseCase", () => {
 
     const { results } = await useCase.execute({
       cvContext: buildCvContext(),
-      cvMarkdown: "## EXPERIENCE",
+      cvMarkdown: "Maintenu trois API en TypeScript.",
       jobs: [good, bad],
       now,
     });
 
     expect(results).toEqual([]);
     expect(logger.errors).toHaveLength(1);
-    expect(logger.errors[0]?.context).toMatchObject({ jobIds: ["good", "bad"] });
+    expect(logger.errors[0]?.context).toEqual({
+      code: "scoring_batch_failed",
+      jobIds: ["good", "bad"],
+    });
   });
 
   it("drops only the malformed item from a batch response, keeping the rest of the batch", async () => {
@@ -328,7 +331,7 @@ describe("ScoreMatchCandidatesUseCase", () => {
     const scoringProvider: ScoringProviderPort = {
       scoreBatch: async () => [
         buildScoreResult("good"),
-        { jobId: "bad", score: "not-a-number" }, // fails schema validation
+        { jobId: "bad", score: "not-a-number", summary: "Maintenu trois API en TypeScript." },
       ],
     };
     const logger = new FakeLogger();
@@ -341,7 +344,7 @@ describe("ScoreMatchCandidatesUseCase", () => {
 
     const { results } = await useCase.execute({
       cvContext: buildCvContext(),
-      cvMarkdown: "## EXPERIENCE",
+      cvMarkdown: "Maintenu trois API en TypeScript.",
       jobs: [good, bad],
       now,
     });
@@ -349,12 +352,16 @@ describe("ScoreMatchCandidatesUseCase", () => {
     expect(results.map((r) => r.job.id)).toEqual(["good"]);
     expect(logger.errors).toHaveLength(1);
     expect(logger.errors[0]?.message).toMatch(/malformed/i);
+    expect(logger.errors[0]?.context).toEqual({
+      code: "malformed_score",
+      jobIds: ["good", "bad"],
+    });
   });
 
   it("drops a valid-looking result whose jobId doesn't match any job in its batch", async () => {
     const job = buildJob({ id: "job-1" });
     const scoringProvider: ScoringProviderPort = {
-      scoreBatch: async () => [buildScoreResult("some-other-job-id")],
+      scoreBatch: async () => [buildScoreResult("Maintenu trois API en TypeScript.")],
     };
     const logger = new FakeLogger();
     const useCase = new ScoreMatchCandidatesUseCase(
@@ -366,14 +373,17 @@ describe("ScoreMatchCandidatesUseCase", () => {
 
     const { results } = await useCase.execute({
       cvContext: buildCvContext(),
-      cvMarkdown: "## EXPERIENCE",
+      cvMarkdown: "Maintenu trois API en TypeScript.",
       jobs: [job],
       now,
     });
 
     expect(results).toEqual([]);
     expect(logger.errors).toHaveLength(1);
-    expect(logger.errors[0]?.context).toMatchObject({ jobId: "some-other-job-id" });
+    expect(logger.errors[0]?.context).toEqual({
+      code: "score_job_mismatch",
+      jobIds: ["job-1"],
+    });
   });
 
   it("preserves a clear relevance lead over a newer weaker match", async () => {
@@ -431,5 +441,248 @@ describe("ScoreMatchCandidatesUseCase", () => {
     });
 
     expect(receivedCvMarkdowns).toEqual(["## EXPERIENCE\n\n- 5 years of backend work"]);
+  });
+
+  it("recognizes eight documented direct years without penalizing a two-year minimum and retains unknown-level offers", async () => {
+    const cvMarkdown = [
+      "## Expériences professionnelles",
+      "### Développeuse backend — Alternance, janvier 2017 – décembre 2020",
+      "### Ingénieure backend — CDI, janvier 2021 – décembre 2024",
+    ].join("\n");
+    const jobs = [
+      buildJob({ id: "minimum", description: "Missions : Développer une API TypeScript. Au moins 2 ans d’expérience." }),
+      buildJob({ id: "unknown", description: "Missions : Développer une API TypeScript. Niveau senior." }),
+    ];
+    const provider: ScoringProviderPort = {
+      scoreBatch: jest.fn(async (_cv: string, candidates: readonly Job[]) => candidates.map(job =>
+        buildScoreResult(job.id, { score: 88, seniorityFit: "over-qualified" }),
+      )),
+    };
+    const useCase = new ScoreMatchCandidatesUseCase(provider, embeddingProvider, new FakeLogger(), SINGLE_BATCH_OPTIONS);
+    const result = await useCase.execute({
+      cvContext: buildCvContext({ targetRole: "Backend Engineer" }), cvMarkdown, jobs, now,
+    });
+    const results = new Map(result.results.map(entry => [entry.job.id, entry]));
+    expect(results.get("minimum")).toMatchObject({ score: 88, seniorityFit: "good" });
+    expect(results.get("minimum")?.summary).toContain("96 mois");
+    expect(results.get("unknown")).toMatchObject({ score: 88, seniorityFit: "unknown" });
+    expect(results.get("unknown")?.summary).toContain("niveau d’expérience non précisé");
+    expect(provider.scoreBatch).toHaveBeenCalledWith(cvMarkdown, expect.any(Array), {
+      targetRole: "Backend Engineer",
+      documentedExperience: { directMonths: 96, adjacentMonths: null, hasPersonalProjectEvidence: false },
+    });
+  });
+
+  it("keeps eight adjacent years separate and applies a bounded bonus before the knockout", async () => {
+    const cvMarkdown = [
+      "## Expériences professionnelles",
+      "### Backend Engineer, 2024-01 – 2024-12",
+      "### Data Engineer, 2016-01 – 2023-12",
+    ].join("\n");
+    const common = "Missions : Développer une API TypeScript. Au moins 2 ans d’expérience.";
+    const requirement = "Certification C1 obligatoire.";
+    const jobs = [
+      buildJob({ id: "bonus", description: common }),
+      buildJob({ id: "capped", description: common + "\n" + requirement }),
+    ];
+    const provider: ScoringProviderPort = {
+      scoreBatch: async (_cv, candidates) => candidates.map(job => buildScoreResult(job.id, {
+        score: job.id === "capped" ? 74 : 70,
+        adjacentExperienceBonus: 10,
+        ...(job.id === "capped" ? { knockoutGaps: [{ qualification: "Certification C1", jobExcerpt: requirement }] } : {}),
+      })),
+    };
+    const result = await new ScoreMatchCandidatesUseCase(
+      provider, embeddingProvider, new FakeLogger(), SINGLE_BATCH_OPTIONS,
+    ).execute({ cvContext: buildCvContext({ targetRole: "Backend Engineer" }), cvMarkdown, jobs, now });
+    const results = new Map(result.results.map(entry => [entry.job.id, entry]));
+    expect(results.get("bonus")).toMatchObject({ score: 73, seniorityFit: "under-qualified" });
+    expect(results.get("bonus")?.summary).toContain("directe documentée : 12 mois");
+    expect(results.get("capped")).toMatchObject({
+      score: 74,
+      missingSkills: ["Exigence éliminatoire non confirmée : Certification C1."],
+    });
+  });
+
+  it("keeps a job with an evidenced knockout at 74 after its verified optional bonus", async () => {
+    const cvMarkdown = "Développement TypeScript.\nMise en service de Terraform.";
+    const knockout = "Certification C1 obligatoire pour le site principal.\nOu équivalence reconnue si le client l’accepte.";
+    const optional = "Terraform est un plus.";
+    const job = buildJob({
+      description: "Missions : Développer des API TypeScript.\n" + knockout + "\n" + optional,
+    });
+    const provider: ScoringProviderPort = {
+      scoreBatch: async () => [buildScoreResult(job.id, {
+        score: 74,
+        missingSkills: ["Terraform", "Certification C1"],
+        knockoutGaps: [{ qualification: "Certification C1", jobExcerpt: knockout }],
+        optionalQualifications: [{ qualification: "Terraform", jobExcerpt: optional }],
+        skillEvidence: [{ skill: "Terraform", level: "Expérience", excerpt: "Mise en service de Terraform." }],
+      })],
+    };
+    const useCase = new ScoreMatchCandidatesUseCase(provider, embeddingProvider, new FakeLogger(), SINGLE_BATCH_OPTIONS);
+    const result = await useCase.execute({ cvContext: buildCvContext(), cvMarkdown, jobs: [job], now });
+    expect(result.report).toEqual({ eligible: 1, sent: 1, evaluated: 1 });
+    expect(result.results[0]).toMatchObject({
+      job: { id: job.id },
+      score: 74,
+      missingSkills: ["Exigence éliminatoire non confirmée : Certification C1."],
+    });
+    expect(result.skillEvidenceByJob?.get(job.id)?.[0]?.skill).toBe("Terraform");
+    expect(JSON.stringify(result.results)).not.toContain("Mise en service de Terraform.");
+  });
+
+  it("returns only short, exact CV excerpts as evidence for skill levels", async () => {
+    const job = buildJob();
+    const verified = { skill: "TypeScript", level: "Confirmé", excerpt: "Maintenu trois API en TypeScript." };
+    const longExcerpt = "Migration des services PostgreSQL. ".repeat(8).trimEnd();
+    const alias = { skill: "PostgreSQL", level: "Confirmé", excerpt: "Migration réussie vers Postgres." };
+    const scoringProvider: ScoringProviderPort = {
+      scoreBatch: async () => [{
+        ...buildScoreResult(job.id),
+        skillEvidence: [
+          verified,
+          alias,
+          { skill: "NestJS", level: "Confirmé", excerpt: "Aucune expérience en NestJS." },
+          { skill: "NestJS", level: "Confirmé", excerpt: "expérience en NestJS" },
+          { skill: "NestJS", level: "Confirmé", excerpt: verified.excerpt },
+          { skill: "Type", level: "Confirmé", excerpt: verified.excerpt },
+          { skill: "Docker", level: "Intermédiaire", excerpt: "Déployé avec Docker." },
+          { ...verified, excerpt: verified.excerpt.toUpperCase() },
+          { skill: "PostgreSQL", level: "Confirmé", excerpt: longExcerpt },
+          { ...verified, excerpt: " " },
+          { ...verified, level: 3 },
+        ],
+      }],
+    };
+    const useCase = new ScoreMatchCandidatesUseCase(
+      scoringProvider,
+      embeddingProvider,
+      new FakeLogger(),
+      SINGLE_BATCH_OPTIONS,
+    );
+
+    const scoring = await useCase.execute({
+      cvContext: buildCvContext(),
+      cvMarkdown: `## Expérience\n${verified.excerpt}\n${longExcerpt}\n${alias.excerpt}\nAucune expérience en NestJS.`,
+      jobs: [job],
+      now,
+    });
+
+    expect(scoring.results).toHaveLength(1);
+    expect(scoring).toMatchObject({ skillEvidenceByJob: new Map([[job.id, [verified, alias]]]) });
+    expect(scoring.results[0]).not.toHaveProperty("skillEvidence");
+  });
+
+  it("keeps excerpts with invalid skill labels out of result explanations", async () => {
+    const job = buildJob();
+    const excerpt = "Maintenu trois API en TypeScript.";
+    const scoringProvider: ScoringProviderPort = {
+      scoreBatch: async () => [{
+        ...buildScoreResult(job.id, {
+          summary: `Expérience pertinente. « ${excerpt} »`,
+          matchReasons: ["TypeScript", excerpt],
+        }),
+        skillEvidence: [{ skill: " ", level: "Confirmé", excerpt }],
+      }],
+    };
+    const useCase = new ScoreMatchCandidatesUseCase(
+      scoringProvider, embeddingProvider, new FakeLogger(), SINGLE_BATCH_OPTIONS,
+    );
+
+    const scoring = await useCase.execute({ cvContext: buildCvContext(), cvMarkdown: excerpt, jobs: [job], now });
+
+    expect(scoring.results).toMatchObject([{
+      score: 80,
+      summary: "Expérience pertinente. « … »",
+      matchReasons: ["TypeScript"],
+    }]);
+    expect(scoring.skillEvidenceByJob).toBeUndefined();
+  });
+
+  it("keeps undeclared CV passages out of result explanations", async () => {
+    const job = buildJob();
+    const excerpt = "trois API internes migrées chez Acme";
+    const scoringProvider: ScoringProviderPort = {
+      scoreBatch: async () => [buildScoreResult(job.id, {
+        summary: `Expérience pertinente. « ${excerpt} »`,
+        matchReasons: ["TypeScript", "Machine Learning", excerpt],
+        missingSkills: [`Détail : ${excerpt}`, "Docker"],
+        seniorityFit: `good (${excerpt})`,
+        redFlags: [excerpt],
+      })],
+    };
+    const useCase = new ScoreMatchCandidatesUseCase(
+      scoringProvider, embeddingProvider, new FakeLogger(), SINGLE_BATCH_OPTIONS,
+    );
+
+    const scoring = await useCase.execute({
+      cvContext: buildCvContext(),
+      cvMarkdown: `## Expérience\nProjet : ${excerpt}.\nMachine Learning`,
+      jobs: [job],
+      now,
+    });
+
+    expect(scoring.results).toMatchObject([{
+      score: 80,
+      summary: "Expérience pertinente. « … »",
+      matchReasons: ["TypeScript", "Machine Learning"],
+      missingSkills: ["Détail : …", "Docker"],
+      seniorityFit: "good (…)",
+      redFlags: [],
+    }]);
+    expect(scoring.skillEvidenceByJob).toBeUndefined();
+  });
+
+  it("redacts short direct CV quotes while keeping plain skill labels", async () => {
+    const job = buildJob();
+    const scoringProvider: ScoringProviderPort = {
+      scoreBatch: async () => [buildScoreResult(job.id, {
+        summary: 'Expérience pertinente. « Projet Atlas », “Prototype interne”, ‘Service pilote’ et ‘l’atelier’. Niveau "confirmé".',
+        matchReasons: ["Machine Learning"],
+      })],
+    };
+    const useCase = new ScoreMatchCandidatesUseCase(
+      scoringProvider, embeddingProvider, new FakeLogger(), SINGLE_BATCH_OPTIONS,
+    );
+
+    const scoring = await useCase.execute({
+      cvContext: buildCvContext(),
+      cvMarkdown: "## Projet Atlas\nPrototype interne\nService pilote\nl’atelier\nMachine Learning",
+      jobs: [job],
+      now,
+    });
+
+    expect(scoring.results).toMatchObject([{
+      summary: 'Expérience pertinente. « … », “…”, ‘…’ et ‘…’. Niveau "confirmé".',
+      matchReasons: ["Machine Learning"],
+    }]);
+  });
+
+  it("drops an over-limit evidence response while keeping a score at the limit", async () => {
+    const excerpt = "Maintenu trois API en TypeScript.";
+    const evidence = Array.from({ length: 33 }, () => ({
+      skill: "TypeScript",
+      level: "Confirmé",
+      excerpt,
+    }));
+    const scoringProvider: ScoringProviderPort = {
+      scoreBatch: async () => [
+        buildScoreResult("too-many", { skillEvidence: evidence, summary: excerpt }),
+        buildScoreResult("at-limit", { skillEvidence: evidence.slice(0, 32) }),
+      ],
+    };
+    const useCase = new ScoreMatchCandidatesUseCase(
+      scoringProvider, embeddingProvider, new FakeLogger(), SINGLE_BATCH_OPTIONS,
+    );
+    const scoring = await useCase.execute({
+      cvContext: buildCvContext(),
+      cvMarkdown: excerpt,
+      now,
+      jobs: [buildJob({ id: "too-many" }), buildJob({ id: "at-limit" })],
+    });
+
+    expect(scoring.results.map(({ job }) => job.id)).toEqual(["at-limit"]);
+    expect(scoring.skillEvidenceByJob?.get("at-limit")).toHaveLength(32);
   });
 });

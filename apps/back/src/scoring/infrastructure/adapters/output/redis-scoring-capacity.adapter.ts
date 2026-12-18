@@ -6,12 +6,19 @@ import {
   recordProviderOverload,
 } from "../../../domain/scoring-capacity.js";
 import type {
-  ScoringAvailability,
   ScoringCapacitySettings,
   ScoringCapacityState,
 } from "../../../domain/scoring-capacity.js";
 
+import type { CapacityAvailability, ScoringAvailabilityReader } from "../../../application/ports/scoring-availability.port.js";
+
 const MAX_CAS_ATTEMPTS = 16;
+const INSPECTION_TIMEOUT_MS = 1_500;
+const LAST_VALID_DATE_MS = 8_640_000_000_000_000;
+
+function validInstant(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0 && value <= LAST_VALID_DATE_MS;
+}
 const OUTAGE_RETRY_MS = 60_000;
 
 // A GET/CAS retry avoids WATCH state on a shared Redis connection. Exact
@@ -28,8 +35,6 @@ const compareAndSwap = `
 `;
 
 type RedisCommands = Pick<Redis, "get" | "eval">;
-type CapacityAvailability = ScoringAvailability |
-  { readonly status: "capacity-unavailable"; readonly retryAt: number };
 type CallDecision =
   | { readonly allowed: true; readonly probeId?: string }
   | { readonly allowed: false; readonly availability: CapacityAvailability };
@@ -51,9 +56,9 @@ function readState(raw: string | null): StoredCapacity | null {
   }
   const circuit = state.circuit;
   if (circuit !== undefined && (!circuit || !(
-    (circuit.state === "open" && Number.isSafeInteger(circuit.resumeAt) && circuit.resumeAt >= 0) ||
+    (circuit.state === "open" && validInstant(circuit.resumeAt)) ||
     (circuit.state === "probing" && typeof circuit.id === "string" &&
-      circuit.id.length > 0 && Number.isSafeInteger(circuit.expiresAt) && circuit.expiresAt >= 0)
+      circuit.id.length > 0 && validInstant(circuit.expiresAt))
   ))) {
     throw new Error("Invalid scoring capacity circuit");
   }
@@ -65,15 +70,39 @@ function readState(raw: string | null): StoredCapacity | null {
  * Use a durable Redis deployment for quotas that must survive a restart.
  * This adapter does not store CV text or provider credentials.
  */
-export class RedisScoringCapacityAdapter {
+export class RedisScoringCapacityAdapter implements ScoringAvailabilityReader {
+  private pendingInspection: Promise<CapacityAvailability> | undefined;
+
   constructor(
     private readonly redis: RedisCommands,
     private readonly settings: ScoringCapacitySettings,
     private readonly key = "qjfit:scoring-capacity:v1",
     private readonly now: () => number = Date.now,
+    private readonly inspectionTimeoutMs = INSPECTION_TIMEOUT_MS,
   ) {}
 
   async inspect(): Promise<CapacityAvailability> {
+    // A disconnected Redis client may queue GET for much longer than the UI can
+    // wait. Bound the HTTP preflight, and do not enqueue repeated inspections.
+    if (!this.pendingInspection) {
+      this.pendingInspection = this.readAvailability().finally(() => {
+        this.pendingInspection = undefined;
+      });
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        this.pendingInspection,
+        new Promise<CapacityAvailability>((resolve) => {
+          timer = setTimeout(() => resolve(this.unavailable()), this.inspectionTimeoutMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async readAvailability(): Promise<CapacityAvailability> {
     try {
       const current = readState(await this.redis.get(this.key));
       return inspectScoringAvailability(current?.state ?? null, this.settings, this.now());

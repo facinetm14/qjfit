@@ -18,6 +18,9 @@ export interface Job {
   readonly dedupKey: string;
   readonly fetchedAt: Date;
   readonly publishedAt?: Date | null;
+  readonly salaryLabel?: string;
   readonly salaryMin?: number | null;
   readonly salaryMax?: number | null;
+  /** Stable identifier for the selected public terms, independent of recollection. */
+  readonly conditionsVersion?: string;
 }

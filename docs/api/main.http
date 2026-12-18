@@ -67,3 +67,17 @@ Mobilité : Lyon
 # fails with a provider outage message. Partial results consume one attempt.
 @ticketId = replace-with-a-real-ticket-id
 GET {{baseUrl}}/api/match/{{ticketId}}
+
+# Optional match replay header (new upload: fresh random UUIDv4; retries: same identifier).
+# POST claims the key before consuming quota, then issues a separate opaque ticket capability.
+# Using the same key with a different CV or criteria returns 409 without disclosing the ticket.
+# A replay can return 202 with only ticketId; poll GET /api/match/:id, do not create a new upload.
+# Treat the identifier like a password while the ticket is valid. Do not copy it to logs or onboarding links.
+
+### Read-only scoring availability before CV upload (ticket #55)
+# 200 {status: available|reserved|daily-limit|suspended|checking, retryAt?: UTC ISO, probeAvailable?: boolean}
+# 503 {status: capacity-unavailable, retryAt: UTC ISO} with Retry-After.
+# No reservation and no upload/analysis/provider call is performed by this route.
+# Operator mode/ceilings are configured with SCORING_CAPACITY_*; this draft
+# preflight does not yet enforce a quota on POST /api/match or provider calls.
+GET {{baseUrl}}/api/scoring/availability

@@ -87,6 +87,64 @@ describe("OpenRouterScoringProviderAdapter", () => {
     expect(userMessage.content).toContain("job-2");
   });
 
+  it("asks the model for exact CV evidence for each attributed skill", async () => {
+    const fetcher = jest.fn().mockResolvedValue(
+      chatCompletionResponse(JSON.stringify(scoreResultPayload)),
+    );
+    const adapter = buildAdapter(fetcher);
+
+    await adapter.scoreBatch("Déploiement de trois services FastAPI.", [job("job-1")]);
+
+    const body = JSON.parse(fetcher.mock.calls[0][1].body);
+    const prompt: string = body.messages.find((message: { role: string }) => message.role === "system").content;
+    const example = JSON.parse(prompt.slice(prompt.indexOf("[\n"), prompt.indexOf("\n\nRules:")));
+    expect(example[0].skillEvidence).toEqual([
+      { skill: "FastAPI", level: "Autonome", excerpt: "Déploiement de trois services FastAPI." },
+    ]);
+    expect(prompt).toMatch(/for each skill attributed to the candidate/i);
+    expect(prompt).toMatch(/copy.*exactly from the supplied CV/i);
+    expect(prompt).toMatch(/at most 200 characters/i);
+    expect(prompt).toMatch(/verbatim CV excerpts exclusively in "skillEvidence"/i);
+  });
+
+  it("packs duties and late mandatory alternatives into the 2,000-character description", async () => {
+    const fetcher = jest.fn().mockResolvedValue(
+      chatCompletionResponse(JSON.stringify(scoreResultPayload)),
+    );
+    const adapter = buildAdapter(fetcher);
+    await adapter.scoreBatch("CV fictif.", [job("job-1", {
+      description: [
+        "Contexte de l’entreprise. ".repeat(120),
+        "Missions : Développer une API HTTP.",
+        "Certification C1 obligatoire.",
+        "Ou équivalence reconnue si le client l’accepte.",
+        "Terraform est un plus.",
+      ].join("\r\n"),
+    })]);
+    const body = JSON.parse(fetcher.mock.calls[0][1].body);
+    const userMessage = body.messages.find((m: { role: string }) => m.role === "user").content as string;
+    const transmitted = userMessage.split("\n  description: ")[1];
+    expect(transmitted?.length).toBeLessThanOrEqual(2_000);
+    expect(transmitted).toContain("Développer une API HTTP.");
+    expect(transmitted).toContain("Certification C1 obligatoire.\nOu équivalence reconnue");
+  });
+
+  it("sends documented months separately and preserves unknown minima without inventing levels", async () => {
+    const fetcher = jest.fn().mockResolvedValue(chatCompletionResponse(JSON.stringify(scoreResultPayload)));
+    await buildAdapter(fetcher).scoreBatch("CV fictif.", [
+      job("job-1", { description: "Développer une API. Au moins 2 ans d’expérience." }),
+      job("job-2", { description: "Développer une API. Niveau senior." }),
+    ], {
+      targetRole: "Backend Engineer",
+      documentedExperience: { directMonths: 12, adjacentMonths: 96, hasPersonalProjectEvidence: true },
+    });
+    const request = JSON.parse(fetcher.mock.calls[0][1].body);
+    const content = request.messages.find((m: { role: string }) => m.role === "user").content as string;
+    expect(content).toContain("Documented direct professional experience: 12 months; adjacent professional experience: 96 months.");
+    expect(content).toContain("stated experience minimum: 24 months");
+    expect(content).toContain("stated experience minimum: unknown");
+  });
+
   it("parses a well-formed JSON array response", async () => {
     const fetcher = jest.fn().mockResolvedValue(
       chatCompletionResponse(JSON.stringify(scoreResultPayload)),

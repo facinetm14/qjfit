@@ -15,6 +15,7 @@ export interface ScoringReport {
   readonly eligible: number;
   readonly sent: number;
   readonly evaluated: number;
+  readonly appliedMinimumSalary?: number;
 }
 
 export interface MatchScoringResult {

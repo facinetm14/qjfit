@@ -1,3 +1,5 @@
+import type { SalaryOrigin } from "./salary-origin.js";
+
 export interface RawJob {
   readonly source: string;
   readonly sourceJobId: string | null;
@@ -9,5 +11,7 @@ export interface RawJob {
   readonly publishedAt: Date | null;
   readonly contractType?: import("./contract-type.js").ContractType;
   readonly salaryLabel?: string;
+  /** Only set employer when the connector has explicit source evidence. */
+  readonly salaryOrigin?: SalaryOrigin;
   readonly raw: unknown;
 }

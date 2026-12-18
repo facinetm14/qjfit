@@ -79,3 +79,31 @@ describe("shared scoring capacity Redis adapter", () => {
     expect((await adapter.acquire({ requestId: "public", hasOffers: true })).allowed).toBe(false);
   });
 });
+
+describe("Redis preflight under a stalled connection", () => {
+  it("fails closed promptly and shares its pending GET across repeated inspections", async () => {
+    jest.useFakeTimers();
+    try {
+      let release!: (value: string | null) => void;
+      const redis = {
+        get: jest.fn(() => new Promise<string | null>((resolve) => { release = resolve; })),
+        eval: jest.fn(async () => 1),
+      };
+      const settings = scoringCapacitySettings({ mode: "public", model: "test/model:free" });
+      const now = Date.parse("2026-07-24T10:00:00.000Z");
+      const adapter = new RedisScoringCapacityAdapter(redis, settings, "capacity-test", () => now, 100);
+      const first = adapter.inspect();
+      const second = adapter.inspect();
+      await jest.advanceTimersByTimeAsync(100);
+      await expect(first).resolves.toEqual({ status: "capacity-unavailable", retryAt: now + 60_000 });
+      await expect(second).resolves.toMatchObject({ status: "capacity-unavailable" });
+      expect(redis.get).toHaveBeenCalledTimes(1);
+      expect(redis.eval).not.toHaveBeenCalled();
+      const recovered = adapter.inspect();
+      release(null);
+      await expect(recovered).resolves.toEqual({ status: "available" });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

@@ -15,6 +15,7 @@ describe("toDomainJob", () => {
       sourceJobId: "src-1",
       dedupKey: "dedup-1",
       publishedAt: new Date("2026-04-28T00:00:00.000Z"),
+      salaryLabel: "Annuel de 50000 Euros à 70000 Euros",
       salaryMin: 50000,
       salaryMax: 70000,
       experienceMin: 2,
@@ -40,8 +41,10 @@ describe("toDomainJob", () => {
       dedupKey: "dedup-1",
       fetchedAt: record.fetchedAt,
       publishedAt: record.publishedAt,
+      salaryLabel: "Annuel de 50000 Euros à 70000 Euros",
       salaryMin: 50000,
       salaryMax: 70000,
+      conditionsVersion: expect.stringMatching(/^[a-f0-9]{64}$/),
     });
     expect(job).not.toHaveProperty("createdAt");
   });

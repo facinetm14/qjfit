@@ -9,6 +9,7 @@ import type { SearchCriteria } from '../types/search-criteria.js';
 export type SubmitCvMatchResult =
   | { readonly kind: 'accepted'; readonly response: ApiCreateMatchResponse }
   | { readonly kind: 'rate-limited'; readonly response: ApiRateLimitExceededResponse }
+  | { readonly kind: 'unconfirmed' }
   | { readonly kind: 'error'; readonly message: string };
 
 export type FetchCvPreviewResult =
@@ -34,7 +35,7 @@ export async function fetchCvPreview(file: File): Promise<FetchCvPreviewResult> 
   }
 }
 
-export async function submitCvMatch(cv: File | string, criteria: SearchCriteria = {}): Promise<SubmitCvMatchResult> {
+export async function submitCvMatch(cv: File | string, criteria: SearchCriteria = {}, requestId?: string): Promise<SubmitCvMatchResult> {
   const fields = {
     targetRole: criteria.targetRole?.trim() || undefined,
     publishedWithinHours: criteria.publishedWithinHours,
@@ -53,7 +54,19 @@ export async function submitCvMatch(cv: File | string, criteria: SearchCriteria 
     }
     request.body = formData;
   }
-  const response = await fetch('/api/match', request);
+  if (requestId) {
+    const headers = new Headers(request.headers);
+    headers.set('Idempotency-Key', requestId);
+    request.headers = headers;
+  }
+  let response: Response;
+  try {
+    response = await fetch('/api/match', request);
+  } catch {
+    return { kind: 'unconfirmed' };
+  }
+
+  if (requestId && response.status >= 500) return { kind: 'unconfirmed' };
 
   if (response.status === 429) {
     return { kind: 'rate-limited', response: (await response.json()) as ApiRateLimitExceededResponse };
@@ -62,7 +75,11 @@ export async function submitCvMatch(cv: File | string, criteria: SearchCriteria 
     const body = (await response.json().catch(() => ({}))) as { error?: string };
     return { kind: 'error', message: body.error ?? 'Unable to submit your CV. Please try again.' };
   }
-  return { kind: 'accepted', response: (await response.json()) as ApiCreateMatchResponse };
+  try {
+    return { kind: 'accepted', response: (await response.json()) as ApiCreateMatchResponse };
+  } catch {
+    return { kind: 'unconfirmed' };
+  }
 }
 
 export type FetchMatchTicketResult =
