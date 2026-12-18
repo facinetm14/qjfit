@@ -443,6 +443,34 @@ describe("ScoreMatchCandidatesUseCase", () => {
     expect(receivedCvMarkdowns).toEqual(["## EXPERIENCE\n\n- 5 years of backend work"]);
   });
 
+  it("keeps a job with an evidenced knockout at 74 after its verified optional bonus", async () => {
+    const cvMarkdown = "Développement TypeScript.\nMise en service de Terraform.";
+    const knockout = "Certification C1 obligatoire pour le site principal.\nOu équivalence reconnue si le client l’accepte.";
+    const optional = "Terraform est un plus.";
+    const job = buildJob({
+      description: "Missions : Développer des API TypeScript.\n" + knockout + "\n" + optional,
+    });
+    const provider: ScoringProviderPort = {
+      scoreBatch: async () => [buildScoreResult(job.id, {
+        score: 74,
+        missingSkills: ["Terraform", "Certification C1"],
+        knockoutGaps: [{ qualification: "Certification C1", jobExcerpt: knockout }],
+        optionalQualifications: [{ qualification: "Terraform", jobExcerpt: optional }],
+        skillEvidence: [{ skill: "Terraform", level: "Expérience", excerpt: "Mise en service de Terraform." }],
+      })],
+    };
+    const useCase = new ScoreMatchCandidatesUseCase(provider, embeddingProvider, new FakeLogger(), SINGLE_BATCH_OPTIONS);
+    const result = await useCase.execute({ cvContext: buildCvContext(), cvMarkdown, jobs: [job], now });
+    expect(result.report).toEqual({ eligible: 1, sent: 1, evaluated: 1 });
+    expect(result.results[0]).toMatchObject({
+      job: { id: job.id },
+      score: 74,
+      missingSkills: ["Exigence éliminatoire non confirmée : Certification C1."],
+    });
+    expect(result.skillEvidenceByJob?.get(job.id)?.[0]?.skill).toBe("Terraform");
+    expect(JSON.stringify(result.results)).not.toContain("Mise en service de Terraform.");
+  });
+
   it("returns only short, exact CV excerpts as evidence for skill levels", async () => {
     const job = buildJob();
     const verified = { skill: "TypeScript", level: "Confirmé", excerpt: "Maintenu trois API en TypeScript." };

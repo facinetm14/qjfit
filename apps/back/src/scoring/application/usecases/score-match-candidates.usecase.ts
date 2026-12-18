@@ -1,4 +1,6 @@
 import { hasVerifiedSkillMention } from "./verify-skill-evidence.js";
+import { applyQualificationScoring } from "./apply-qualification-scoring.js";
+import { buildJobDescriptionContext } from "../../domain/job-description-context.js";
 import { inject, injectable } from "inversify";
 import type { ScoringPreferences, ScoringProviderPort } from "../ports/scoring-provider.port.js";
 import type { EmbeddingProviderPort } from "../ports/embedding-provider.port.js";
@@ -109,27 +111,36 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
 
         if (scoredJobs.has(job.id)) continue;
 
+        const skillEvidence = scoreResult.skillEvidence?.filter((evidence) =>
+          hasVerifiedSkillMention(input.cvMarkdown, evidence),
+        );
+        const qualificationScoring = applyQualificationScoring({
+          cvMarkdown: input.cvMarkdown,
+          context: buildJobDescriptionContext(job.description),
+          score: scoreResult.score,
+          missingSkills: scoreResult.missingSkills,
+          ...(scoreResult.knockoutGaps ? { knockoutGaps: scoreResult.knockoutGaps } : {}),
+          ...(scoreResult.optionalQualifications ? { optionalQualifications: scoreResult.optionalQualifications } : {}),
+          ...(skillEvidence?.length ? { verifiedSkills: skillEvidence } : {}),
+        });
         const rankingScore = computeRankingScore(
-          scoreResult.score,
+          qualificationScoring.score,
           daysSince(job.fetchedAt, input.now),
           this.options.decayDays,
         );
 
         scoredJobs.set(job.id, {
           job,
-          score: scoreResult.score,
+          score: qualificationScoring.score,
           summary: scoreResult.summary,
           matchReasons: scoreResult.matchReasons,
-          missingSkills: scoreResult.missingSkills,
+          missingSkills: qualificationScoring.missingSkills,
           seniorityFit: scoreResult.seniorityFit,
           redFlags: scoreResult.redFlags,
           rankingScore,
         });
 
         scoreResult.declaredExcerpts?.forEach((excerpt) => excerpts.add(excerpt));
-        const skillEvidence = scoreResult.skillEvidence?.filter((evidence) =>
-          hasVerifiedSkillMention(input.cvMarkdown, evidence),
-        );
         if (skillEvidence?.length) {
           skillEvidenceByJob.set(job.id, skillEvidence);
         }

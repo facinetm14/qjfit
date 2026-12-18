@@ -107,6 +107,28 @@ describe("OpenRouterScoringProviderAdapter", () => {
     expect(prompt).toMatch(/verbatim CV excerpts exclusively in "skillEvidence"/i);
   });
 
+  it("packs duties and late mandatory alternatives into the 2,000-character description", async () => {
+    const fetcher = jest.fn().mockResolvedValue(
+      chatCompletionResponse(JSON.stringify(scoreResultPayload)),
+    );
+    const adapter = buildAdapter(fetcher);
+    await adapter.scoreBatch("CV fictif.", [job("job-1", {
+      description: [
+        "Contexte de l’entreprise. ".repeat(120),
+        "Missions : Développer une API HTTP.",
+        "Certification C1 obligatoire.",
+        "Ou équivalence reconnue si le client l’accepte.",
+        "Terraform est un plus.",
+      ].join("\r\n"),
+    })]);
+    const body = JSON.parse(fetcher.mock.calls[0][1].body);
+    const userMessage = body.messages.find((m: { role: string }) => m.role === "user").content as string;
+    const transmitted = userMessage.split("\n  description: ")[1];
+    expect(transmitted?.length).toBeLessThanOrEqual(2_000);
+    expect(transmitted).toContain("Développer une API HTTP.");
+    expect(transmitted).toContain("Certification C1 obligatoire.\nOu équivalence reconnue");
+  });
+
   it("parses a well-formed JSON array response", async () => {
     const fetcher = jest.fn().mockResolvedValue(
       chatCompletionResponse(JSON.stringify(scoreResultPayload)),
