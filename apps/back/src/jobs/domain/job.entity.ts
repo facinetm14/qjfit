@@ -1,3 +1,4 @@
+import type { OfferAvailability } from "./source-occurrence.js";
 import type { ContractType } from "@shared/domain/contract-type.js";
 
 export type { ContractType } from "@shared/domain/contract-type.js";
@@ -23,4 +24,5 @@ export interface Job {
   readonly salaryMax?: number | null;
   /** Stable identifier for the selected public terms, independent of recollection. */
   readonly conditionsVersion?: string;
+  readonly availability?: OfferAvailability;
 }

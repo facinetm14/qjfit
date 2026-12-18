@@ -16,11 +16,12 @@ export function parseSearchCriteria(body: unknown): MatchCriteria {
 }
 
 export function matchesSearchCriteria(
-  job: Pick<Job, "publishedAt" | "remotePolicy" | "salaryMax" | "contractType" | "description">,
+  job: Pick<Job, "publishedAt" | "remotePolicy" | "salaryMax" | "contractType" | "description" | "availability">,
   criteria: MatchCriteria,
   now: Date,
   visitorLocation: string | null = null,
 ): boolean {
+  if (job.availability?.status === "closed") return false;
   if (criteria.publishedWithinHours !== undefined) {
     const age = job.publishedAt ? now.getTime() - job.publishedAt.getTime() : Number.NaN;
     if (!(age >= 0 && age <= criteria.publishedWithinHours * 3_600_000)) return false;
