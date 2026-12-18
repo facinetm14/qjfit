@@ -116,25 +116,40 @@ test "$mex" = 0; [[ "$mfin" < "$bstart" ]]
 printf 'STAGE_MIGRATE_ORDER_OK migrate_end=%s api_start=%s
 ' "$mfin" "$bstart"
 "${C[@]}" exec -T back node - <<'NODE'
-const A=require('node:assert/strict'), net=require('node:net');
+const A=require('node:assert/strict'), net=require('node:net'), http=require('node:http');
 const delay=(ms)=>new Promise(resolve=>setTimeout(resolve,ms));
 async function retry(check, attempts=20){
  let last;for(let i=0;i<attempts;i++){try{return await check();}catch(e){last=e;if(i+1<attempts)await delay(400);}}
  throw last;
 }
+function viaTraefik(label, path, { method='GET', headers={}, payload }={}){
+ return new Promise((resolve,reject)=>{
+  const req=http.request({hostname:'traefik',port:8088,path,method,headers:{Host:'qjfit.facinetkouyate.dev',...headers},signal:AbortSignal.timeout(2500)},res=>{
+   const chunks=[];res.on('data',d=>chunks.push(d));res.once('error',reject);res.once('end',()=>{
+    if(res.statusCode!==200)return reject(Error(label+' returned HTTP '+res.statusCode));
+    resolve({headers:res.headers,body:Buffer.concat(chunks).toString('utf8')});
+   });
+  });
+  req.once('error',e=>reject(Error(label+': '+e.message)));req.end(payload);
+ });
+}
 async function probe(){
  const redis=new URL(process.env.REDIS_URL);
  await retry(()=>new Promise((ok,err)=>{ const s=net.createConnection(+redis.port,redis.hostname,()=>s.write('PING\r\n')); s.setTimeout(1200); s.on('timeout',()=>s.destroy(Error('Redis timeout'))); s.once('error',err); s.once('data',d=>{s.end(); String(d).startsWith('+PONG')?ok():err(Error('Redis reply not PONG'));});}));
  console.log('STAGE_REDIS_PONG_FROM_BACK');
- const host={host:'qjfit.facinetkouyate.dev'};
- const home=await retry(async()=>{const r=await fetch('http://traefik:8088/',{headers:host,signal:AbortSignal.timeout(2500)});A.equal(r.status,200);return r;}); A.match(await home.text(),/qjfit/i);
- const api=await retry(async()=>{const r=await fetch('http://traefik:8088/api/jobs/availability',{method:'POST',headers:{...host,'content-type':'application/json'},body:JSON.stringify({ids:['fixture-stage']}),signal:AbortSignal.timeout(2500)});A.equal(r.status,200);return r;}); A.match(api.headers.get('content-type'),/json/); A.equal(api.headers.get('cache-control'),'no-store');
+ const home=await retry(()=>viaTraefik('Traefik home','/')); A.match(home.body,/qjfit/i);
+ const ids=JSON.stringify({ids:['fixture-stage']});
+ const api=await retry(()=>viaTraefik('Traefik availability','/api/jobs/availability',{method:'POST',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(ids)},payload:ids}));
+ A.match(api.headers['content-type'],/json/); A.equal(api.headers['cache-control'],'no-store');
  console.log('STAGE_TRAEFIK_FRONT_API_POSTGRES_OK');
  let objs=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
  const stream='BT /F1 14 Tf 50 730 Td (Backend Engineer - Fictional CV) Tj 0 -24 Td (Built TypeScript services and PostgreSQL systems for a fictional test team.) Tj ET'; objs.push('<< /Length '+Buffer.byteLength(stream)+' >>\nstream\n'+stream+'\nendstream');
  let pdf='%PDF-1.4\n'; const offsets=[0];objs.forEach((v,i)=>{offsets.push(Buffer.byteLength(pdf));pdf+=(i+1)+' 0 obj\n'+v+'\nendobj\n'});const x=Buffer.byteLength(pdf); pdf+='xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+x+'\n%%EOF\n';
  const form=new FormData();form.append('cv',new Blob([pdf],{type:'application/pdf'}),'fictional-stage.pdf');
- const preview=await fetch('http://traefik:8088/api/match/preview',{method:'POST',headers:host,body:form}); A.equal(preview.status,200);A.match(await preview.text(),/Backend Engineer/);console.log('STAGE_FICTIONAL_PDF_PREVIEW_OK');
+ const encoded=new Request('http://127.0.0.1/',{method:'POST',body:form});
+ const payload=Buffer.from(await encoded.arrayBuffer());
+ const preview=await viaTraefik('Traefik PDF preview','/api/match/preview',{method:'POST',headers:{'Content-Type':encoded.headers.get('content-type'),'Content-Length':payload.length},payload});
+ A.match(preview.body,/Backend Engineer/);console.log('STAGE_FICTIONAL_PDF_PREVIEW_OK');
 } probe().catch(e=>{console.error(e.message);process.exit(1)});
 NODE
 
