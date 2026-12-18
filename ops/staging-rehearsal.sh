@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export REV=659ced6a6df16801e0a90f405c0b05d7f058b5f9
+BASE_REV=659ced6a6df16801e0a90f405c0b05d7f058b5f9
+REV=$(git rev-parse HEAD); export REV
 D=$(mktemp -d "${RUNNER_TEMP:-/tmp}/qjfit-staging.XXXXXX")
 trap 'rm -rf -- "$D"' EXIT
 mkdir -p "$D/repo"
-git archive "$REV" | tar -xf - -C "$D/repo"
+git archive "$BASE_REV" | tar -xf - -C "$D/repo"
+git show "$REV:docker-compose.prod.yml" > "$D/repo/docker-compose.prod.yml"
 cat > "$D/prep.sh" <<'PREP_REHEARSAL'
 set -eu
 D="$1"; cd "$D/repo"; test -r docker-compose.prod.yml
@@ -88,6 +90,8 @@ r=json.load(open(sys.argv[1])); p=sys.argv[2]; services=r['services']; assert se
 assert all(not x.get('ports') and not x.get('network_mode') and not x.get('container_name') for x in services.values())
 assert all(x.get('internal') and not x.get('external') and x['name'].startswith(p+'_') for x in r['networks'].values())
 assert all(not x.get('external') and x['name'].startswith(p+'_') for x in r['volumes'].values())
+assert services['migrate']['depends_on']['db']['condition']=='service_healthy'
+assert 'pg_isready -h 127.0.0.1' in services['db']['healthcheck']['test'][1]
 assert services['back']['depends_on']['migrate']['condition']=='service_completed_successfully'
 assert all(x.get('source')!='/var/run/docker.sock' for s in services.values() for x in s.get('volumes',[]))
 print('STAGE_SAFE_CONFIG_OK project='+p)
