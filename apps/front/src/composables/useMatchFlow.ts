@@ -32,6 +32,7 @@ interface MatchDraft {
   readonly requestId: string;
   readonly startedAt: number;
   readonly incremental?: IncrementalSubmission;
+  readonly readSaved?: () => SavedRanking | null;
   readonly ranking?: AnalysisRankingContext;
   readonly requestedNewOnly?: boolean;
 }
@@ -396,7 +397,7 @@ export function createMatchFlow() {
     await sendMatch({
       cv, requestId, startedAt, ...(criteria === undefined ? {} : { criteria }),
       ...(ranking ? { ranking } : {}),
-      ...(incremental ? { incremental } : {}),
+      ...(incremental && rankingOptions ? { incremental, readSaved: rankingOptions.readSaved } : {}),
       ...(rankingOptions?.requestedNewOnly ? { requestedNewOnly: true } : {}),
     });
   }
@@ -417,6 +418,16 @@ export function createMatchFlow() {
       retrySubmission = null;
       canRetry.value = false;
       showFailure('La demande a expiré. Tu peux lancer une nouvelle analyse.');
+      return;
+    }
+    if (draft.incremental &&
+        (!draft.ranking?.sourceSnapshot ||
+          rankingSnapshotIdentity(draft.readSaved?.() ?? null) !== draft.ranking.sourceSnapshot)) {
+      // This id may have been accepted: do not rewrite its idempotent payload or
+      // automatically start a new one. Polling a known accepted ticket is separate.
+      retrySubmission = null;
+      canRetry.value = false;
+      showFailure('Le suivi sauvegardé a changé ou a été effacé. Relancez une analyse complète. Aucune nouvelle demande n’a été envoyée.');
       return;
     }
     await sendMatch(draft);

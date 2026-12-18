@@ -92,6 +92,8 @@ GET {{baseUrl}}/api/match/ranking-context
 # key. If SubtleCrypto is unavailable, the ranking can still run in full without reuse.
 # The incremented ledger can be saved only if the exact source snapshot is still active.
 # A concurrent write, erasure or reload without that in-memory identity requires a full run.
+# An unconfirmed POST with a stale source snapshot cannot be retried under the existing
+# idempotency key. No new request is sent until the visitor starts a full analysis.
 POST {{baseUrl}}/api/match
 Content-Type: application/json
 

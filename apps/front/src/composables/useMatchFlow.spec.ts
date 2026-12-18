@@ -4,6 +4,8 @@ import * as matchApiClient from '../utils/match-api-client.js';
 import type { FetchCvPreviewResult } from '../utils/match-api-client.js';
 import type { ApiScoredJob } from '../types/match-api.js';
 import { readMatchReceipt, writeMatchReceipt } from '../utils/match-receipt.js';
+import { makeRankingContext } from '../utils/incremental-match.js';
+import type { SavedRanking } from '../utils/saved-ranking.js';
 
 function pdfFile(): File {
   return new File(['%PDF-1.4 fake cv'], 'cv.pdf', { type: 'application/pdf' });
@@ -370,6 +372,41 @@ describe('createMatchFlow', () => {
     expect(flow.previewMarkdown.value).toBe('Version B');
     expect(flow.isPreviewLoading.value).toBe(false);
   });
+
+  it.each(["erased", "replaced"] as const)(
+    "does not retransmit an unconfirmed incremental request if the snapshot was %s",
+    async (change) => {
+      const flow = createMatchFlow();
+      const file = pdfFile();
+      const markdown = "Fictif Node.js";
+      const criteria = { targetRole: "Backend" };
+      const revision = "a".repeat(64), deviceKey = "b".repeat(64);
+      const context = (await makeRankingContext(crypto, file, markdown, criteria, revision, deviceKey))!;
+      const date = new Date().toISOString();
+      let saved: SavedRanking | null = {
+        version: 1, savedAt: date, analysedAt: date, offers: [], deviceKey,
+        contextDigest: context.contextDigest, evaluatedOfferDigests: ["c".repeat(64)],
+      };
+      vi.spyOn(matchApiClient, "fetchCvPreview").mockResolvedValue({ kind: "ok", markdown });
+      vi.spyOn(matchApiClient, "fetchRankingRevision").mockResolvedValue(revision);
+      const submit = vi.spyOn(matchApiClient, "submitCvMatch").mockResolvedValue({ kind: "unconfirmed" });
+      flow.selectFile(file);
+      await flow.preparePreview();
+      await flow.runCheck(criteria, { requestedNewOnly: true, readSaved: () => saved });
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(submit.mock.calls[0]?.[3]).toEqual({
+        expectedRevision: revision, evaluatedOfferDigests: ["c".repeat(64)],
+      });
+      expect(flow.canRetry.value).toBe(true);
+      saved = change === "erased" ? null : { ...saved, evaluatedOfferDigests: ["d".repeat(64)] };
+
+      await flow.retryMatch();
+
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(flow.canRetry.value).toBe(false);
+      expect(flow.errorMessage.value).toContain("Relancez une analyse complète");
+    },
+  );
 
   it('only accepts C, keeps analysis disabled while reading, and submits the latest reviewed text', async () => {
     let finishB!: (result: FetchCvPreviewResult) => void;
