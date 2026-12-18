@@ -74,7 +74,7 @@ describe("PrismaJobsRepository (integration)", () => {
     });
   });
 
-  it("returns null and creates nothing when the dedupKey already exists, even under a different source", async () => {
+  it("preserves different offers that only share a dedupKey", async () => {
     const input = buildInput();
     createdSources.push(input.source);
     await repo.createIfNotExists(input);
@@ -88,11 +88,74 @@ describe("PrismaJobsRepository (integration)", () => {
       url: `https://example.com/job-${randomUUID()}`,
     });
 
-    expect(duplicate).toBeNull();
+    expect(duplicate).not.toBeNull();
     const stored = await prisma.job.findMany({
       where: { source: duplicateSource },
     });
-    expect(stored).toHaveLength(0);
+    expect(stored).toHaveLength(1);
+  });
+
+
+  it("preserves CDI and CDD source links and keeps an ambiguous missing contract unknown", async () => {
+    const permanent = buildInput({ contractType: "CDI", url: `https://employer.example/jobs/${randomUUID()}` });
+    const fixedTerm = buildInput({
+      dedupKey: permanent.dedupKey,
+      contractType: "CDD",
+      url: `https://employer.example/jobs/${randomUUID()}`,
+    });
+    const unknown = buildInput({ dedupKey: permanent.dedupKey, contractType: "Other", url: "https://employer.example/careers" });
+    const batch = [permanent, fixedTerm, unknown];
+    createdSources.push(...batch.map((offer) => offer.source));
+
+    for (const offer of batch) expect(await repo.createIfNotExists(offer)).not.toBeNull();
+    for (const offer of batch) expect(await repo.createIfNotExists(offer)).toBeNull();
+
+    const pool = (await repo.findMany()).filter((job) => createdSources.includes(job.source));
+    expect(pool).toHaveLength(3);
+    for (const offer of batch) {
+      expect(pool).toContainEqual(expect.objectContaining({
+        contractType: offer.contractType, source: offer.source, url: offer.url,
+      }));
+    }
+  });
+
+  it.each(["known first", "unknown first"])("links an omitted type only on an unambiguous specific application (%s)", async (order) => {
+    const application = `https://employer.example/careers/jobs/${randomUUID()}`;
+    const known = buildInput({ contractType: "CDI", url: application });
+    const unknown = buildInput({
+      contractType: "Other",
+      url: `${application}?utm_source=partner`,
+      dedupKey: known.dedupKey,
+    });
+    createdSources.push(known.source, unknown.source);
+    const [first, second] = order === "known first" ? [known, unknown] : [unknown, known];
+    expect(await repo.createIfNotExists(first!)).not.toBeNull();
+    expect(await repo.createIfNotExists(second!)).toBeNull();
+    expect(await repo.createIfNotExists(first!)).toBeNull();
+    expect(await repo.createIfNotExists(second!)).toBeNull();
+    const pool = (await repo.findMany()).filter((job) => createdSources.includes(job.source));
+    expect(pool).toMatchObject([{ contractType: "CDI" }]);
+  });
+
+  it("does not choose between incompatible contracts sharing one application page", async () => {
+    const url = `https://employer.example/jobs/${randomUUID()}`;
+    const permanent = buildInput({ contractType: "CDI", url });
+    const fixedTerm = buildInput({ contractType: "CDD", url, dedupKey: permanent.dedupKey });
+    const unknown = buildInput({ contractType: "Other", url, dedupKey: permanent.dedupKey });
+    const batch = [permanent, fixedTerm, unknown];
+    createdSources.push(...batch.map((offer) => offer.source));
+    for (const offer of batch) expect(await repo.createIfNotExists(offer)).not.toBeNull();
+    for (const offer of batch) expect(await repo.createIfNotExists(offer)).toBeNull();
+    expect((await repo.findMany()).filter((job) => createdSources.includes(job.source))).toHaveLength(3);
+  });
+
+  it("keeps an identical anonymous recollection stable but does not collapse different descriptions", async () => {
+    const input = buildInput({ sourceJobId: null, url: "https://employer.example/careers" });
+    createdSources.push(input.source);
+    expect(await repo.createIfNotExists(input)).not.toBeNull();
+    expect(await repo.createIfNotExists({ ...input, description: "Different missions" })).not.toBeNull();
+    expect(await repo.createIfNotExists(input)).toBeNull();
+    expect((await repo.findMany()).filter((job) => job.source === input.source)).toHaveLength(2);
   });
 
   it("returns null and creates nothing when (source, sourceJobId) already exists, even under a different dedupKey", async () => {
@@ -119,6 +182,7 @@ describe("PrismaJobsRepository (integration)", () => {
       const input = buildInput({
         title: "Consultant technique",
         description: descriptionBeforeEnrichment,
+        url: `https://employer.example/jobs/${randomUUID()}`,
       });
       const offer: RawJob = {
         ...input,

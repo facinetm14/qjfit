@@ -124,3 +124,13 @@ it('agrees with the API ranking while keeping the raw score filter', () => {
   const result = filterAndSortJobs(jobs, { ...baseFilters, minScore: 75, sortOrder: 'score' });
   expect(result.map((job) => job.id)).toEqual(['close-newer', 'strong-older']);
 });
+
+it('keeps same-title contracts distinct and links to the selected posting', () => {
+  const cdi = buildJob({ id: 'perm', contract: 'CDI', source: 'france-travail', url: 'https://example.com/jobs/12345' });
+  const cdd = buildJob({ id: 'temp', contract: 'CDD', source: 'wttj-rss', url: 'https://example.com/jobs/78910' });
+  const unknown = buildJob({ id: 'unknown', contract: 'Other' });
+  const jobs = [cdi, cdd, unknown];
+  expect(filterAndSortJobs(jobs, { ...baseFilters, contracts: ['CDI'] })).toEqual([cdi]);
+  expect(filterAndSortJobs(jobs, { ...baseFilters, contracts: ['CDD'] })).toEqual([cdd]);
+  expect(filterAndSortJobs(jobs, { ...baseFilters, contracts: ['Other'] })).toEqual([unknown]);
+});
