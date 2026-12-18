@@ -1,0 +1,17 @@
+name: QJFit ephemeral startup rehearsal
+on:
+  push:
+    branches: [soul/qjfit-staging-smoke]
+permissions:
+  contents: read
+jobs:
+  startup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Rehearse exact dev startup without external services
+        run: bash ops/staging-rehearsal.sh
