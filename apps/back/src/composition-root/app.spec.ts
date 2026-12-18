@@ -23,6 +23,8 @@ import {
   type ScoreMatchCandidatesPort,
 } from "@scoring/application/usecases/score-match-candidates.usecase.js";
 import type { ScoringProviderPort } from "@scoring/application/ports/scoring-provider.port.js";
+import { computeRelevanceScore } from "@scoring/domain/relevance-filter.js";
+import { StubScoringProviderAdapter } from "@scoring/infrastructure/adapters/output/stub-scoring-provider.adapter.js";
 import type {
   EnsureFreshJobPoolForSignatureInput,
   EnsureFreshJobPoolForSignaturePort,
@@ -373,6 +375,68 @@ describe("createApp", () => {
         results: [{ job: { id: "qualified", publishedAt: current.toISOString(), salaryMax: 45000 } }],
       });
     });
+
+    // The local editor sandbox may disallow listen(2), but the hosted CI runner
+    // supports an ephemeral loopback socket. Run the transport regression there.
+    (process.env.GITHUB_ACTIONS === "true" ? it : maybeIt)(
+      "uses the corrected role in collection and in deterministic pre-scoring for the same mixed-duty job",
+      async () => {
+        const cvMarkdown = "# Backend Engineer\n\nDévelopper des API en TypeScript et PostgreSQL.";
+        const job = buildJob({
+          id: "backend-with-limited-data-duties",
+          title: "Backend Engineer",
+          description: "Missions : Développer des API en TypeScript. Maintenir les services backend et PostgreSQL. " +
+            "Piloter ponctuellement un export data.",
+        });
+        const embedding = new StubEmbeddingProviderAdapter();
+        const provider = new StubScoringProviderAdapter();
+        const scoreBatch = jest.spyOn(provider, "scoreBatch");
+        const ensureFreshJobPool = new FakeEnsureFreshJobPoolForSignature();
+        const realScorer = new ScoreMatchCandidatesUseCase(
+          provider, embedding, new FakeLogger(),
+          { candidateLimit: 10, decayDays: 14, roleSimilarityThreshold: 0.25, batchSize: 4 },
+        );
+        const input = jest.spyOn(realScorer, "execute");
+        const app = createApp(pino({ enabled: false }), buildDeps({
+          jobs: [job], ensureFreshJobPool, scoreMatchCandidates: realScorer,
+        }));
+
+        async function submitRole(targetRole: string) {
+          const submitted = await request(app).post("/api/match")
+            .field("targetRole", targetRole)
+            .field("cvMarkdown", cvMarkdown);
+          expect(submitted.status).toBe(202);
+          await flushMicrotasks();
+          return request(app).get("/api/match/" + submitted.body.ticketId);
+        }
+
+        const backend = await submitRole("Backend Engineer");
+        const data = await submitRole("Data Engineer");
+        const expectedRoles = ["Backend Engineer", "Data Engineer"];
+        expect(ensureFreshJobPool.calls.map(call => call.querySignature)).toEqual([
+          "title:backend-engineer", "title:data-engineer",
+        ]);
+        expect(ensureFreshJobPool.calls.map(call => call.query.targetRole)).toEqual(expectedRoles);
+        expect(input.mock.calls.map(([call]) => call.cvContext.targetRole)).toEqual(expectedRoles);
+        expect(scoreBatch.mock.calls).toEqual(expectedRoles.map(targetRole => [
+          cvMarkdown, [job], { targetRole },
+        ]));
+
+        const [backendInput, dataInput] = input.mock.calls.map(([call]) => call.cvContext);
+        const backendRelevance = await computeRelevanceScore(backendInput!, job, embedding, 0.25);
+        const dataRelevance = await computeRelevanceScore(dataInput!, job, embedding, 0.25);
+        expect(backendRelevance).toBeGreaterThan(dataRelevance);
+        expect(dataRelevance).toBeGreaterThan(0);
+
+        expect(backend.body).toMatchObject({ status: "completed", report: { eligible: 1, sent: 1, evaluated: 1 } });
+        expect(data.body).toMatchObject({ status: "completed", report: { eligible: 1, sent: 1, evaluated: 1 } });
+        expect(backend.body.results[0].job.id).toBe(job.id);
+        expect(data.body.results[0].job.id).toBe(job.id);
+        // The real offline stub hashes the job ID; it intentionally cannot
+        // support any claim about preference-aware *final* model scores.
+        expect(backend.body.results[0].score).toBe(data.body.results[0].score);
+      },
+    );
 
     it("previews the exact provider markdown without consuming a daily attempt", async () => {
       const logger = pino({ enabled: false });
