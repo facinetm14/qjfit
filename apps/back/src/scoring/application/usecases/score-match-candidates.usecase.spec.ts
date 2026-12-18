@@ -443,6 +443,67 @@ describe("ScoreMatchCandidatesUseCase", () => {
     expect(receivedCvMarkdowns).toEqual(["## EXPERIENCE\n\n- 5 years of backend work"]);
   });
 
+  it("recognizes eight documented direct years without penalizing a two-year minimum and retains unknown-level offers", async () => {
+    const cvMarkdown = [
+      "## Expériences professionnelles",
+      "### Développeuse backend — Alternance, janvier 2017 – décembre 2020",
+      "### Ingénieure backend — CDI, janvier 2021 – décembre 2024",
+    ].join("\n");
+    const jobs = [
+      buildJob({ id: "minimum", description: "Missions : Développer une API TypeScript. Au moins 2 ans d’expérience." }),
+      buildJob({ id: "unknown", description: "Missions : Développer une API TypeScript. Niveau senior." }),
+    ];
+    const provider: ScoringProviderPort = {
+      scoreBatch: jest.fn(async (_cv: string, candidates: readonly Job[]) => candidates.map(job =>
+        buildScoreResult(job.id, { score: 88, seniorityFit: "over-qualified" }),
+      )),
+    };
+    const useCase = new ScoreMatchCandidatesUseCase(provider, embeddingProvider, new FakeLogger(), SINGLE_BATCH_OPTIONS);
+    const result = await useCase.execute({
+      cvContext: buildCvContext({ targetRole: "Backend Engineer" }), cvMarkdown, jobs, now,
+    });
+    const results = new Map(result.results.map(entry => [entry.job.id, entry]));
+    expect(results.get("minimum")).toMatchObject({ score: 88, seniorityFit: "good" });
+    expect(results.get("minimum")?.summary).toContain("96 mois");
+    expect(results.get("unknown")).toMatchObject({ score: 88, seniorityFit: "unknown" });
+    expect(results.get("unknown")?.summary).toContain("niveau d’expérience non précisé");
+    expect(provider.scoreBatch).toHaveBeenCalledWith(cvMarkdown, expect.any(Array), {
+      targetRole: "Backend Engineer",
+      documentedExperience: { directMonths: 96, adjacentMonths: null, hasPersonalProjectEvidence: false },
+    });
+  });
+
+  it("keeps eight adjacent years separate and applies a bounded bonus before the knockout", async () => {
+    const cvMarkdown = [
+      "## Expériences professionnelles",
+      "### Backend Engineer, 2024-01 – 2024-12",
+      "### Data Engineer, 2016-01 – 2023-12",
+    ].join("\n");
+    const common = "Missions : Développer une API TypeScript. Au moins 2 ans d’expérience.";
+    const requirement = "Certification C1 obligatoire.";
+    const jobs = [
+      buildJob({ id: "bonus", description: common }),
+      buildJob({ id: "capped", description: common + "\n" + requirement }),
+    ];
+    const provider: ScoringProviderPort = {
+      scoreBatch: async (_cv, candidates) => candidates.map(job => buildScoreResult(job.id, {
+        score: job.id === "capped" ? 74 : 70,
+        adjacentExperienceBonus: 10,
+        ...(job.id === "capped" ? { knockoutGaps: [{ qualification: "Certification C1", jobExcerpt: requirement }] } : {}),
+      })),
+    };
+    const result = await new ScoreMatchCandidatesUseCase(
+      provider, embeddingProvider, new FakeLogger(), SINGLE_BATCH_OPTIONS,
+    ).execute({ cvContext: buildCvContext({ targetRole: "Backend Engineer" }), cvMarkdown, jobs, now });
+    const results = new Map(result.results.map(entry => [entry.job.id, entry]));
+    expect(results.get("bonus")).toMatchObject({ score: 73, seniorityFit: "under-qualified" });
+    expect(results.get("bonus")?.summary).toContain("directe documentée : 12 mois");
+    expect(results.get("capped")).toMatchObject({
+      score: 74,
+      missingSkills: ["Exigence éliminatoire non confirmée : Certification C1."],
+    });
+  });
+
   it("keeps a job with an evidenced knockout at 74 after its verified optional bonus", async () => {
     const cvMarkdown = "Développement TypeScript.\nMise en service de Terraform.";
     const knockout = "Certification C1 obligatoire pour le site principal.\nOu équivalence reconnue si le client l’accepte.";

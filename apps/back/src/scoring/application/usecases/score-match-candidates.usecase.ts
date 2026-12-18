@@ -1,6 +1,9 @@
 import { hasVerifiedSkillMention } from "./verify-skill-evidence.js";
 import { applyQualificationScoring } from "./apply-qualification-scoring.js";
 import { buildJobDescriptionContext } from "../../domain/job-description-context.js";
+import { assessExperience, OFFER_LEVEL_UNSPECIFIED } from "../../domain/assess-role-experience.js";
+import { evaluateCvRoleExperience } from "@cv/domain/extract-role-experience.js";
+import { explicitJobMinimumExperienceMonths } from "@jobs/domain/job-minimum-experience.js";
 import { inject, injectable } from "inversify";
 import type { ScoringPreferences, ScoringProviderPort } from "../ports/scoring-provider.port.js";
 import type { EmbeddingProviderPort } from "../ports/embedding-provider.port.js";
@@ -68,11 +71,18 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
     const candidates = selectRecentCandidates(relevant, this.options.candidateLimit);
     const batches = chunk(candidates, this.options.batchSize);
 
+    const target = input.preferences?.targetRole ?? input.cvContext.targetRole;
+    const experience = evaluateCvRoleExperience(input.cvMarkdown, target, input.now);
+    const hasExperienceEvidence = experience.directMonths !== null || experience.adjacentMonths !== null ||
+      experience.hasPersonalProjectEvidence;
+    const providerPreferences: ScoringPreferences | undefined = hasExperienceEvidence
+      ? { ...input.preferences, targetRole: target ?? undefined, documentedExperience: experience }
+      : input.preferences;
     const entries = await mapWithConcurrency(
       batches,
       MAX_CONCURRENT_SCORING_CALLS,
-      (batch) => input.preferences
-        ? this.scoringProvider.scoreBatch(input.cvMarkdown, batch, input.preferences)
+      (batch) => providerPreferences
+        ? this.scoringProvider.scoreBatch(input.cvMarkdown, batch, providerPreferences)
         : this.scoringProvider.scoreBatch(input.cvMarkdown, batch),
     );
 
@@ -114,10 +124,28 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
         const skillEvidence = scoreResult.skillEvidence?.filter((evidence) =>
           hasVerifiedSkillMention(input.cvMarkdown, evidence),
         );
+        const minimumExperience = explicitJobMinimumExperienceMonths(job.description);
+        const experienceAssessment = assessExperience(experience, minimumExperience, scoreResult.score,
+          scoreResult.adjacentExperienceBonus ?? 0);
+        const experienceNotes = target ? [
+          minimumExperience === null
+            ? "Expérience demandée : " + OFFER_LEVEL_UNSPECIFIED + "."
+            : `Expérience minimale annoncée : ${minimumExperience} mois.`,
+          experience.directMonths !== null
+            ? `Expérience professionnelle directe documentée : ${experience.directMonths} mois.`
+            : minimumExperience !== null ? "Durée d’expérience directe non confirmée dans le CV." : null,
+          experienceAssessment.adjacentBonus > 0
+            ? `Expérience voisine documentée : +${experienceAssessment.adjacentBonus} points avant plafonnement.` : null,
+          experience.hasPersonalProjectEvidence ? "Projet personnel valorisable sans ancienneté professionnelle." : null,
+        ].filter((note): note is string => note !== null) : [];
+        const seniorityFit = target
+          ? experienceAssessment.requirementFit === "meets-minimum" ? "good"
+            : experienceAssessment.requirementFit === "below-minimum" ? "under-qualified" : "unknown"
+          : scoreResult.seniorityFit;
         const qualificationScoring = applyQualificationScoring({
           cvMarkdown: input.cvMarkdown,
           context: buildJobDescriptionContext(job.description),
-          score: scoreResult.score,
+          score: experienceAssessment.scoreBeforeRequirementCap,
           missingSkills: scoreResult.missingSkills,
           ...(scoreResult.knockoutGaps ? { knockoutGaps: scoreResult.knockoutGaps } : {}),
           ...(scoreResult.optionalQualifications ? { optionalQualifications: scoreResult.optionalQualifications } : {}),
@@ -132,10 +160,10 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
         scoredJobs.set(job.id, {
           job,
           score: qualificationScoring.score,
-          summary: scoreResult.summary,
+          summary: [scoreResult.summary, ...experienceNotes].join(" "),
           matchReasons: scoreResult.matchReasons,
           missingSkills: qualificationScoring.missingSkills,
-          seniorityFit: scoreResult.seniorityFit,
+          seniorityFit,
           redFlags: scoreResult.redFlags,
           rankingScore,
         });
