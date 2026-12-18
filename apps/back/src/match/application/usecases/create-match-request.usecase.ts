@@ -17,6 +17,7 @@ import { CV_MAX_FILE_SIZE_BYTES } from "@cv/domain/cv-upload.entity.js";
 import { CvFileTooLargeError } from "@cv/domain/errors/cv-file-too-large.error.js";
 import { EmptyCvTextError } from "@cv/domain/errors/empty-cv-text.error.js";
 import { extractCvContext } from "@cv/domain/extract-cv-context.js";
+import { evaluateCvRoleExperience } from "@cv/domain/extract-role-experience.js";
 import { assertCvHasTitleSignal } from "@cv/domain/assert-cv-title-signal.js";
 import {
   buildAnonymizedMarkdownCv,
@@ -146,10 +147,17 @@ export class CreateMatchRequestUseCase {
     const cvMarkdown = input.cvFile
       ? buildAnonymizedMarkdownCv(text)
       : stripCvContactDetails(text);
+    const documentedExperience = evaluateCvRoleExperience(cvMarkdown, cvContext.targetRole, input.now);
+    const signatureCvContext = {
+      ...cvContext,
+      seniority: documentedExperience.directMonths === null
+        ? null
+        : { minYears: documentedExperience.directMonths / 12, maxYears: null },
+    };
     if (!input.requestId) await this.matchTicketStore.createPending(ticketId, input.now);
 
     queueMicrotask(() => {
-      this.runMatchPipeline(ticketId, cvContext, cvMarkdown, input.now, refund, criteria).catch(() => {
+      this.runMatchPipeline(ticketId, signatureCvContext, cvMarkdown, input.now, refund, criteria).catch(() => {
         this.logger.error({ code: "match_pipeline_failed" }, "Match pipeline failed");
       });
     });

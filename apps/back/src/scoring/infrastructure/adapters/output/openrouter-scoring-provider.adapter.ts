@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { ScoringPreferences, ScoringProviderPort } from "../../../application/ports/scoring-provider.port.js";
 import { MAX_SKILL_EVIDENCE_EXCERPT_LENGTH, MAX_SKILL_EVIDENCE_PER_JOB } from "../../../domain/score.entity.js";
 import { buildJobDescriptionContext } from "../../../domain/job-description-context.js";
+import { explicitJobMinimumExperienceMonths } from "@jobs/domain/job-minimum-experience.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import { TYPES } from "@composition-root/container/types.js";
 
@@ -42,6 +43,7 @@ Respond with ONLY a JSON array, no prose, no markdown code fence, one object per
     "matchReasons": ["FastAPI", "remote-friendly"],
     "missingSkills": ["Kubernetes"],
     "seniorityFit": "good",
+    "adjacentExperienceBonus": 0,
     "redFlags": [],
     "knockoutGaps": [],
     "optionalQualifications": [],
@@ -60,7 +62,9 @@ Rules:
 - Write the summary, match reasons, missing skills and red flags in French.
 - "jobId" must exactly match the id given for that job.
 - Include every job from the batch, in any order.
-- "seniorityFit" is one of: "under-qualified", "good", "over-qualified", "unknown".
+- "seniorityFit" is one of: "under-qualified", "good", "over-qualified", "unknown". A verified direct duration that meets a minimum is "good"; do not automatically penalize years beyond a minimum or infer a maximum. An unstated duration is "unknown".
+- Use only the documented role-specific professional durations supplied as numeric metadata. Include documented apprenticeships. Never infer professional years from a personal-project date, a technology keyword, or the job title. Project accomplishments can still count.
+- Evaluate the direct experience in the base score, excluding any adjacent-experience bonus. Return a separate "adjacentExperienceBonus" (integer from 0 to 3) only if a documented adjacent role materially supports these duties; otherwise 0.
 - If nothing is notably missing or wrong, use an empty array for "missingSkills"/"redFlags".
 - For each skill attributed to the candidate, include one "skillEvidence" entry with its name, a level supported by the evidence, and one excerpt. Use the same skill name in "matchReasons".
 - Attribute at most ${MAX_SKILL_EVIDENCE_PER_JOB} skills per job, prioritizing those most relevant to the offer.
@@ -81,6 +85,7 @@ Expected output:
     "matchReasons": ["Python", "Django", "Paris"],
     "missingSkills": ["AWS"],
     "seniorityFit": "good",
+    "adjacentExperienceBonus": 0,
     "redFlags": [],
     "knockoutGaps": [],
     "optionalQualifications": [],
@@ -94,16 +99,21 @@ Expected output:
 function buildUserMessage(cvMarkdown: string, jobs: readonly Job[], preferences?: ScoringPreferences): string {
   const jobsBlock = jobs.map(job => {
     const description = buildJobDescriptionContext(job.description);
+    const minimumExperience = explicitJobMinimumExperienceMonths(job.description);
     const coverage = description.omittedEssentialGroups > 0
       ? "\n  description coverage: partial; at least one duty or requirement group did not fit. Do not infer missing details."
       : "";
-    return `- id: ${job.id}\n  title: ${job.title}\n  company: ${job.company}\n  location: ${job.location}\n  contractType: ${job.contractType}\n  fixed annual salary (EUR): ${job.salaryMin ?? "unknown"} to ${job.salaryMax ?? "unknown"}\n  description: ${description.text}${coverage}`;
+    return `- id: ${job.id}\n  title: ${job.title}\n  company: ${job.company}\n  location: ${job.location}\n  contractType: ${job.contractType}\n  fixed annual salary (EUR): ${job.salaryMin ?? "unknown"} to ${job.salaryMax ?? "unknown"}\n  stated experience minimum: ${minimumExperience === null ? "unknown" : minimumExperience + " months"}\n  description: ${description.text}${coverage}`;
   }).join("\n");
 
   const filters = [];
   if (preferences?.targetRole) filters.push(`Visitor’s target role: ${JSON.stringify(preferences.targetRole)}. Evaluate how central that role is to the duties.`);
   if (preferences?.minimumSalary !== undefined) {
     filters.push(`Visitor’s minimum gross annual fixed salary: EUR ${preferences.minimumSalary}. Override the CV’s salary preference and exclude bonuses and variable pay.`);
+  }
+  if (preferences?.documentedExperience) {
+    const experience = preferences.documentedExperience;
+    filters.push(`Documented direct professional experience: ${experience.directMonths ?? "unknown"} months; adjacent professional experience: ${experience.adjacentMonths ?? "unknown"} months. Personal-project achievements documented: ${experience.hasPersonalProjectEvidence ? "yes" : "no documented signal"}.`);
   }
   const context = filters.length ? `${filters.join("\n")}\n\n` : "";
   return `${context}CV:\n${cvMarkdown}\n\nJob batch:\n${jobsBlock}`;

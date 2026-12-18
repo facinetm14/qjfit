@@ -335,6 +335,41 @@ describe("CreateMatchRequestUseCase", () => {
     expect(rateLimiter.refund).toHaveBeenCalledTimes(1);
   });
 
+  it("uses documented direct months for the local signature of the corrected role", async () => {
+    const ensureFreshJobPool = new FakeEnsureFreshJobPoolForSignature();
+    const scorer = new FakeScoreMatchCandidates();
+    const useCase = new CreateMatchRequestUseCase(
+      new FakeRateLimiter(allowedDecision()),
+      new FakeCvTextExtractor(),
+      new FakeMatchTicketStore(),
+      new FakeJobsRepository([buildJob()]),
+      ensureFreshJobPool, scorer, new FakeLogger(),
+    );
+    const cvMarkdown = [
+      "Backend Engineer",
+      "## Expériences professionnelles",
+      "### Backend Engineer, 2024-01 – 2024-12",
+      "### Data Engineer, 2016-01 – 2023-12",
+    ].join("\n");
+    const now = new Date("2026-07-24T10:00:00.000Z");
+    for (const targetRole of ["Backend Engineer", "Data Engineer"]) {
+      await useCase.execute({ cvMarkdown, criteria: { targetRole }, ip: "203.0.113.5", now });
+      await flushMicrotasks();
+    }
+    expect(ensureFreshJobPool.calls.map(call => call.querySignature)).toEqual([
+      "title:backend-engineer|exp:junior",
+      "title:data-engineer|exp:senior",
+    ]);
+    expect(ensureFreshJobPool.calls.map(call => call.query)).toEqual([
+      { targetRole: "Backend Engineer", location: null, contractTypes: [] },
+      { targetRole: "Data Engineer", location: null, contractTypes: [] },
+    ]);
+    expect(scorer.calls.map(call => call.cvContext.seniority)).toEqual([
+      { minYears: 1, maxYears: null },
+      { minYears: 8, maxYears: null },
+    ]);
+  });
+
   it("uses the submitted fixed minimum over the CV and keeps it in restored results", async () => {
     const tickets = new FakeMatchTicketStore();
     const scorer = new FakeScoreMatchCandidates();

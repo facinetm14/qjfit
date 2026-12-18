@@ -1,8 +1,10 @@
+import type { RoleExperience } from "@cv/domain/documented-role-experience.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 
 export interface ScoringPreferences {
   readonly targetRole?: string | undefined;
   readonly minimumSalary?: number | undefined;
+  readonly documentedExperience?: RoleExperience | undefined;
 }
 
 export interface ScoringProviderPort {
