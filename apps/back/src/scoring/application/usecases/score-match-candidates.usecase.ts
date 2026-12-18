@@ -1,3 +1,4 @@
+import { hasVerifiedSkillMention } from "./verify-skill-evidence.js";
 import { inject, injectable } from "inversify";
 import type { ScoringPreferences, ScoringProviderPort } from "../ports/scoring-provider.port.js";
 import type { EmbeddingProviderPort } from "../ports/embedding-provider.port.js";
@@ -126,8 +127,8 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
         });
 
         scoreResult.declaredExcerpts?.forEach((excerpt) => excerpts.add(excerpt));
-        const skillEvidence = scoreResult.skillEvidence?.filter(({ excerpt }) =>
-          input.cvMarkdown.includes(excerpt),
+        const skillEvidence = scoreResult.skillEvidence?.filter((evidence) =>
+          hasVerifiedSkillMention(input.cvMarkdown, evidence),
         );
         if (skillEvidence?.length) {
           skillEvidenceByJob.set(job.id, skillEvidence);

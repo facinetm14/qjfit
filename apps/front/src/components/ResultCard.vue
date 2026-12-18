@@ -24,7 +24,7 @@
         <b>Preuves du CV</b>
         <dl v-if="job.skillEvidence.length">
           <div v-for="({ skill, level, excerpt }, index) in job.skillEvidence" :key="index">
-            <dt>{{ skill }} · {{ level }}</dt>
+            <dt>{{ skill }} · Niveau estimé : {{ level }}</dt>
             <dd><blockquote>{{ excerpt }}</blockquote></dd>
           </div>
         </dl>

@@ -447,11 +447,17 @@ describe("ScoreMatchCandidatesUseCase", () => {
     const job = buildJob();
     const verified = { skill: "TypeScript", level: "Confirmé", excerpt: "Maintenu trois API en TypeScript." };
     const longExcerpt = "Migration des services PostgreSQL. ".repeat(8).trimEnd();
+    const alias = { skill: "PostgreSQL", level: "Confirmé", excerpt: "Migration réussie vers Postgres." };
     const scoringProvider: ScoringProviderPort = {
       scoreBatch: async () => [{
         ...buildScoreResult(job.id),
         skillEvidence: [
           verified,
+          alias,
+          { skill: "NestJS", level: "Confirmé", excerpt: "Aucune expérience en NestJS." },
+          { skill: "NestJS", level: "Confirmé", excerpt: "expérience en NestJS" },
+          { skill: "NestJS", level: "Confirmé", excerpt: verified.excerpt },
+          { skill: "Type", level: "Confirmé", excerpt: verified.excerpt },
           { skill: "Docker", level: "Intermédiaire", excerpt: "Déployé avec Docker." },
           { ...verified, excerpt: verified.excerpt.toUpperCase() },
           { skill: "PostgreSQL", level: "Confirmé", excerpt: longExcerpt },
@@ -469,13 +475,13 @@ describe("ScoreMatchCandidatesUseCase", () => {
 
     const scoring = await useCase.execute({
       cvContext: buildCvContext(),
-      cvMarkdown: `## Expérience\n${verified.excerpt}\n${longExcerpt}`,
+      cvMarkdown: `## Expérience\n${verified.excerpt}\n${longExcerpt}\n${alias.excerpt}\nAucune expérience en NestJS.`,
       jobs: [job],
       now,
     });
 
     expect(scoring.results).toHaveLength(1);
-    expect(scoring).toMatchObject({ skillEvidenceByJob: new Map([[job.id, [verified]]]) });
+    expect(scoring).toMatchObject({ skillEvidenceByJob: new Map([[job.id, [verified, alias]]]) });
     expect(scoring.results[0]).not.toHaveProperty("skillEvidence");
   });
 
@@ -566,8 +572,8 @@ describe("ScoreMatchCandidatesUseCase", () => {
 
   it("drops an over-limit evidence response while keeping a score at the limit", async () => {
     const excerpt = "Maintenu trois API en TypeScript.";
-    const evidence = Array.from({ length: 33 }, (_, index) => ({
-      skill: `Compétence ${index + 1}`,
+    const evidence = Array.from({ length: 33 }, () => ({
+      skill: "TypeScript",
       level: "Confirmé",
       excerpt,
     }));
