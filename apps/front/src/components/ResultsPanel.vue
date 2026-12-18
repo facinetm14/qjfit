@@ -107,6 +107,7 @@ function resetFilters() {
 }
 
 function exportCsv() {
-  downloadCsv(jobsToCsv(filteredJobs.value), props.example ? 'qjfit-exemple.csv' : 'qjfit-matches.csv');
+  const currentAvailability = props.example ? undefined : availability.value;
+  downloadCsv(jobsToCsv(filteredJobs.value, currentAvailability), props.example ? 'qjfit-exemple.csv' : 'qjfit-matches.csv');
 }
 </script>

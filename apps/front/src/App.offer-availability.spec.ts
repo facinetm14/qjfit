@@ -1,6 +1,7 @@
 // @vitest-environment vue-client-renderer
 import { expect, it, vi } from 'vitest';
 import ResultCard from './components/ResultCard.vue';
+import * as csvDownload from './utils/download-csv.js';
 import ResultsPanel from './components/ResultsPanel.vue';
 import SavedRankingPanel from './components/SavedRankingPanel.vue';
 import { renderer, TestNode } from '../test/vue-client-renderer.js';
@@ -57,6 +58,7 @@ it('saved result looks up only offer ids and keeps the original score and date f
 });
 
 it('current results request status and display only the alternative source link', async () => {
+  const download = vi.spyOn(csvDownload, 'downloadCsv').mockImplementation(() => {});
   const fetcher = vi.fn(async () => new Response(JSON.stringify({ offers: [{ id: 'public-1', ...active }] })));
   vi.stubGlobal('fetch', fetcher);
   Object.defineProperties(TestNode.prototype, {
@@ -70,6 +72,12 @@ it('current results request status and display only the alternative source link'
     app.mount(root);
     await vi.waitFor(() => expect(root.find(node => node.props.href === url)).toBeDefined());
     expect(root.find(node => node.props.href === ftUrl)).toBeUndefined();
+    root.find(node => node.tag === 'button' && text(node).includes('Exporter en CSV'))!.fire('onClick');
+    expect(download).toHaveBeenCalledWith(
+      expect.stringMatching(new RegExp(url + '$')),
+      'qjfit-matches.csv',
+    );
+    expect(download.mock.calls[0]?.[0]).not.toContain(ftUrl);
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher).toHaveBeenCalledWith('/api/jobs/availability', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ ids: ['public-1'] }),
@@ -77,6 +85,7 @@ it('current results request status and display only the alternative source link'
   } finally {
     app.unmount();
     for (const prop of ['addEventListener', 'removeEventListener', 'options']) Reflect.deleteProperty(TestNode.prototype, prop);
+    download.mockRestore();
     vi.unstubAllGlobals();
   }
 });
