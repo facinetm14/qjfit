@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { matchesSearchCriteria, type MatchCriteria } from "../../domain/match-criteria.js";
 import { inject, injectable } from "inversify";
 import type {
@@ -34,6 +34,7 @@ export type CreateMatchRequestInput = {
   readonly ip: string;
   readonly now: Date;
   readonly criteria?: MatchCriteria;
+  readonly requestId?: string;
 } & (
   | { readonly cvFile: CvFile; readonly cvMarkdown?: never }
   | { readonly cvMarkdown: string; readonly cvFile?: never }
@@ -41,7 +42,25 @@ export type CreateMatchRequestInput = {
 
 export interface CreateMatchRequestOutput {
   readonly ticketId: string;
-  readonly remaining: number;
+  readonly remaining?: number;
+}
+
+export class MatchRequestConflictError extends Error {
+  constructor() {
+    super("This request identifier has already been used for a different submission.");
+  }
+}
+
+function matchFingerprint(input: CreateMatchRequestInput, requestId: string): string {
+  const criteria = input.criteria;
+  return createHash("sha256")
+    .update(JSON.stringify([
+      requestId, input.cvFile?.mimeType ?? "text",
+      criteria?.targetRole ?? null, criteria?.publishedWithinHours ?? null,
+      criteria?.remotePolicy ?? null, criteria?.minimumSalary ?? null,
+    ]))
+    .update(input.cvFile?.buffer ?? input.cvMarkdown ?? "")
+    .digest("hex");
 }
 
 function toErrorMessage(error: unknown): string {
@@ -88,20 +107,35 @@ export class CreateMatchRequestUseCase {
       }
     }
 
-    const decision = await this.rateLimiter.reserve(input.ip, input.now);
-    if (!decision.allowed) {
-      throw new MatchRateLimitExceededError(decision.resetAt);
+    const ticketId = randomUUID();
+    const fingerprint = input.requestId ? matchFingerprint(input, input.requestId) : undefined;
+    if (input.requestId && fingerprint) {
+      // Claim before charging. A replay returns the opaque server ticket only for the same payload.
+      const claim = await this.matchTicketStore.claimRequest(input.requestId, ticketId, fingerprint, input.now);
+      if (claim.kind === "conflict") throw new MatchRequestConflictError();
+      if (claim.kind === "replay") return { ticketId: claim.ticketId };
     }
 
-    const ticketId = randomUUID();
+    let refund: RefundMatchAttempt | undefined;
     try {
-      await this.startMatch(ticketId, input, decision.refund);
+      const decision = await this.rateLimiter.reserve(input.ip, input.now);
+      if (!decision.allowed) {
+        throw new MatchRateLimitExceededError(decision.resetAt);
+      }
+      refund = decision.refund;
+      await this.startMatch(ticketId, input, refund);
+      return { ticketId, remaining: decision.remaining };
     } catch (error) {
-      await this.refundAttempt(ticketId, decision.refund);
+      if (refund) await this.refundAttempt(refund);
+      if (input.requestId && fingerprint) {
+        try {
+          await this.matchTicketStore.discardClaim(input.requestId, ticketId, fingerprint, input.now);
+        } catch {
+          this.logger.error({}, "Could not release a pending match claim");
+        }
+      }
       throw error;
     }
-
-    return { ticketId, remaining: decision.remaining };
   }
 
   private async startMatch(
@@ -117,11 +151,11 @@ export class CreateMatchRequestUseCase {
     const cvMarkdown = input.cvFile
       ? buildAnonymizedMarkdownCv(text)
       : stripCvContactDetails(text);
-    await this.matchTicketStore.createPending(ticketId, input.now);
+    if (!input.requestId) await this.matchTicketStore.createPending(ticketId, input.now);
 
     queueMicrotask(() => {
       this.runMatchPipeline(ticketId, cvContext, cvMarkdown, input.now, refund, criteria).catch((error) => {
-        this.logger.error({ ticketId, err: error }, "Match pipeline failed");
+        this.logger.error({ err: error }, "Match pipeline failed");
       });
     });
   }
@@ -160,13 +194,13 @@ export class CreateMatchRequestUseCase {
           : {}),
       });
     } catch (error) {
-      const remaining = await this.refundAttempt(ticketId, refund);
+      const remaining = await this.refundAttempt(refund);
       await this.matchTicketStore.markFailed(ticketId, toErrorMessage(error), remaining);
       throw error;
     }
 
     const { sent, evaluated } = scoring.report;
-    const remaining = evaluated === 0 ? await this.refundAttempt(ticketId, refund) : undefined;
+    const remaining = evaluated === 0 ? await this.refundAttempt(refund) : undefined;
     if (sent > 0 && evaluated === 0) {
       await this.matchTicketStore.markFailed(
         ticketId,
@@ -179,13 +213,12 @@ export class CreateMatchRequestUseCase {
   }
 
   private async refundAttempt(
-    ticketId: string,
     refund: RefundMatchAttempt,
   ): Promise<number | undefined> {
     try {
       return await refund(new Date());
     } catch (error) {
-      this.logger.error({ ticketId, err: error }, "Could not return the match attempt");
+      this.logger.error({ err: error }, "Could not return the match attempt");
       return undefined;
     }
   }

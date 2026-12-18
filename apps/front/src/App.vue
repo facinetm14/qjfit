@@ -27,7 +27,7 @@
       @restore="restorePreviewPassage"
     />
 
-    <ScanningPanel v-if="page === 'analysis' && panel === 'scanning'" />
+    <ScanningPanel v-if="page === 'analysis' && panel === 'scanning'" :slow="slowAnalysis" />
     <ResultsPanel
       v-if="panel === 'results'"
       v-show="page === 'analysis'"
@@ -45,6 +45,8 @@
     <ErrorPanel
       v-if="page === 'analysis' && panel === 'error'"
       :message="errorMessage ?? 'Réessayez dans quelques instants.'"
+      :can-retry="canRetry"
+      @retry="retryMatch"
       :attempt-returned="attemptReturned"
       :quota="quota"
     />
@@ -71,7 +73,8 @@ import type { SearchCriteria } from './types/search-criteria.js';
 
 const {
   panel, selectedFile, isPreviewLoading, previewMarkdown, previewError, hiddenPassages, detectedRole,
-  checksLeft, quotaKnown, resetAt, errorMessage, results, report, attemptReturned,
+  checksLeft, quotaKnown, resetAt, errorMessage, results, report, attemptReturned, slowAnalysis, canRetry,
+  resumeMatch, retryMatch,
   selectFile, preparePreview, runCheck, onQuotaReset, reset, editPreviewText, hidePreviewPassage, restorePreviewPassage
 } = useMatchFlow();
 
@@ -118,6 +121,10 @@ function navigate(hash: string) {
 }
 
 onMounted(() => {
+  if (window.location.hash !== '#exemple') {
+    void resumeMatch();
+    if (panel.value === 'scanning') navigate('#analyse');
+  }
   syncRoute();
   updatePage();
   if (resetAt.value) startCountdown(resetAt.value);

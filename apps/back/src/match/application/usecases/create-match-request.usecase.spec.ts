@@ -5,7 +5,7 @@ import type {
   CvFile,
   CvTextExtractorPort,
 } from "@cv/application/ports/cv-text-extractor.port.js";
-import type { MatchTicketStorePort } from "../ports/match-ticket-store.port.js";
+import type { MatchRequestClaim, MatchTicketStorePort } from "../ports/match-ticket-store.port.js";
 import type { JobsRepositoryPort } from "@jobs/application/ports/jobs-repository.port.js";
 import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import type { Job } from "@jobs/domain/job.entity.js";
@@ -51,8 +51,30 @@ class FakeCvTextExtractor implements CvTextExtractorPort {
 class FakeMatchTicketStore implements MatchTicketStorePort {
   tickets = new Map<string, MatchTicket>();
 
+  private readonly claims = new Map<string, { ticketId: string; fingerprint: string }>();
+
   async createPending(id: string, createdAt: Date): Promise<void> {
     this.tickets.set(id, { id, status: "pending", createdAt });
+  }
+
+  async claimRequest(requestId: string, ticketId: string, fingerprint: string, createdAt: Date): Promise<MatchRequestClaim> {
+    const claim = this.claims.get(requestId);
+    if (claim) {
+      return claim.fingerprint === fingerprint ? { kind: "replay", ticketId: claim.ticketId } : { kind: "conflict" };
+    }
+    this.claims.set(requestId, { ticketId, fingerprint });
+    await this.createPending(ticketId, createdAt);
+    return { kind: "created", ticketId };
+  }
+
+  async discardClaim(requestId: string, ticketId: string, fingerprint: string, createdAt: Date): Promise<void> {
+    const claim = this.claims.get(requestId);
+    const ticket = this.tickets.get(ticketId);
+    if (claim?.ticketId === ticketId && claim.fingerprint === fingerprint
+      && ticket?.status === "pending" && ticket.createdAt.getTime() === createdAt.getTime()) {
+      this.claims.delete(requestId);
+      this.tickets.delete(ticketId);
+    }
   }
 
   async markCompleted(id: string, scoring: MatchScoringResult, remaining?: number): Promise<void> {
@@ -181,6 +203,37 @@ function flushMicrotasks(): Promise<void> {
 }
 
 describe("CreateMatchRequestUseCase", () => {
+
+  it("uses a single quota reservation and scorer call for concurrent submissions and a replay", async () => {
+    const tickets = new FakeMatchTicketStore();
+    const limiter = new FakeRateLimiter(allowedDecision());
+    const extractor = new FakeCvTextExtractor();
+    const scorer = new FakeScoreMatchCandidates();
+    const useCase = new CreateMatchRequestUseCase(
+      limiter, extractor, tickets, new FakeJobsRepository([buildJob()]),
+      new FakeEnsureFreshJobPoolForSignature(), scorer, new FakeLogger(),
+    );
+    const requestId = "eaf24479-7335-4efa-bb78-c22e8228f85a";
+    const input = {
+      requestId,
+      cvFile: { buffer: Buffer.from("cv"), mimeType: "application/pdf" },
+      ip: "203.0.113.5",
+      now: new Date("2026-07-24T10:00:00.000Z"),
+    } as const;
+
+    const responses = await Promise.all([useCase.execute(input), useCase.execute(input)]);
+    await flushMicrotasks();
+    const ticketId = responses[0].ticketId;
+    expect(ticketId).not.toBe(requestId);
+    await expect(useCase.execute(input)).resolves.toEqual({ ticketId });
+    await expect(useCase.execute({ ...input, cvFile: { ...input.cvFile, buffer: Buffer.from("another CV") } })).rejects.toThrow("different submission");
+    await expect(useCase.execute({ ...input, criteria: { targetRole: "Data Engineer" } })).rejects.toThrow("different submission");
+    expect(responses.map((response) => response.ticketId)).toEqual([ticketId, ticketId]);
+    expect(limiter.calls).toHaveLength(1);
+    expect(extractor.calls).toHaveLength(1);
+    expect(scorer.calls).toHaveLength(1);
+    expect(await tickets.get(ticketId)).toMatchObject({ status: "completed" });
+  });
   it.each([
     { sent: 0, expected: { status: "completed", results: [], remaining: 2 } },
     { sent: 1, expected: {

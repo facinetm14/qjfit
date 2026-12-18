@@ -11,7 +11,7 @@ import type {
   CvFile,
   CvTextExtractorPort,
 } from "@cv/application/ports/cv-text-extractor.port.js";
-import type { MatchTicketStorePort } from "@match/application/ports/match-ticket-store.port.js";
+import type { MatchRequestClaim, MatchTicketStorePort } from "@match/application/ports/match-ticket-store.port.js";
 import type { JobsRepositoryPort } from "@jobs/application/ports/jobs-repository.port.js";
 import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import type { Job } from "@jobs/domain/job.entity.js";
@@ -95,8 +95,30 @@ class FakeCvTextExtractor implements CvTextExtractorPort {
 class FakeMatchTicketStore implements MatchTicketStorePort {
   private readonly tickets = new Map<string, MatchTicket>();
 
+  private readonly claims = new Map<string, { ticketId: string; fingerprint: string }>();
+
   async createPending(id: string, createdAt: Date): Promise<void> {
     this.tickets.set(id, { id, status: "pending", createdAt });
+  }
+
+  async claimRequest(requestId: string, ticketId: string, fingerprint: string, createdAt: Date): Promise<MatchRequestClaim> {
+    const claim = this.claims.get(requestId);
+    if (claim) {
+      return claim.fingerprint === fingerprint ? { kind: "replay", ticketId: claim.ticketId } : { kind: "conflict" };
+    }
+    this.claims.set(requestId, { ticketId, fingerprint });
+    await this.createPending(ticketId, createdAt);
+    return { kind: "created", ticketId };
+  }
+
+  async discardClaim(requestId: string, ticketId: string, fingerprint: string, createdAt: Date): Promise<void> {
+    const claim = this.claims.get(requestId);
+    const ticket = this.tickets.get(ticketId);
+    if (claim?.ticketId === ticketId && claim.fingerprint === fingerprint
+      && ticket?.status === "pending" && ticket.createdAt.getTime() === createdAt.getTime()) {
+      this.claims.delete(requestId);
+      this.tickets.delete(ticketId);
+    }
   }
 
   async markCompleted(id: string, scoring: MatchScoringResult, remaining?: number): Promise<void> {
@@ -338,6 +360,47 @@ describe("createApp", () => {
       const next = await upload();
       expect(next.status).toBe(202);
       expect(next.body.remaining).toBe(first.body.remaining);
+    });
+
+    maybeIt("replays a lost match response without recapturing quota or running another pipeline", async () => {
+      const rateLimiter = new FakeRateLimiter();
+      const scoreMatchCandidates = new FakeScoreMatchCandidates();
+      const app = createApp(pino({ enabled: false }), buildDeps({ rateLimiter, scoreMatchCandidates }));
+      const id = "eaf24479-7335-4efa-bb78-c22e8228f85a";
+      const post = () => request(app).post("/api/match")
+        .set("Idempotency-Key", id).set("Content-Type", "text/plain")
+        .send("Backend Developer, Paris, CDI, 5 years of experience");
+      const [a, b] = await Promise.all([post(), post()]);
+      expect([a.status, b.status]).toEqual([202, 202]);
+      const ticketId: string = a.body.ticketId;
+      expect(ticketId).not.toBe(id);
+      expect(b.body.ticketId).toBe(ticketId);
+      const retry = await post();
+      expect(retry.status).toBe(202);
+      expect(retry.body.ticketId).toBe(ticketId);
+      const changed = await request(app).post("/api/match").set("Idempotency-Key", id)
+        .set("Content-Type", "text/plain").send("Data Analyst, Lyon, CDI");
+      expect(changed.status).toBe(409);
+      expect(changed.body.ticketId).toBeUndefined();
+      const differentCriteria = await request(app).post("/api/match").set("Idempotency-Key", id)
+        .field("cvMarkdown", "Backend Developer, Paris, CDI, 5 years of experience")
+        .field("targetRole", "Product Engineer");
+      expect(differentCriteria.status).toBe(409);
+      expect(differentCriteria.body.ticketId).toBeUndefined();
+      const ticket = await request(app).get(`/api/match/${ticketId}`);
+      expect(ticket.headers["cache-control"]).toBe("no-store");
+      expect(ticket.body.status).toBe("completed");
+      expect(rateLimiter.calls).toHaveLength(1);
+      expect(scoreMatchCandidates.calls).toHaveLength(1);
+    });
+
+    maybeIt("rejects a non-random request identifier before the daily quota", async () => {
+      const rateLimiter = new FakeRateLimiter();
+      const app = createApp(pino({ enabled: false }), buildDeps({ rateLimiter }));
+      const response = await request(app).post("/api/match").set("Idempotency-Key", "123")
+        .set("Content-Type", "text/plain").send("Backend Developer, Paris");
+      expect(response.status).toBe(400);
+      expect(rateLimiter.calls).toHaveLength(0);
     });
 
     maybeIt("uses multipart search preferences before scoring and returns the qualifying offer", async () => {

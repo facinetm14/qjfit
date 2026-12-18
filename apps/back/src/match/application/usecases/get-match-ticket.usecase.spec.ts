@@ -6,6 +6,12 @@ class FakeMatchTicketStore implements MatchTicketStorePort {
   constructor(private readonly ticket: MatchTicket | null = null) {}
 
   async createPending(): Promise<void> {}
+
+  async claimRequest(_requestId: string, ticketId: string): Promise<{ kind: "created"; ticketId: string }> {
+    return { kind: "created", ticketId };
+  }
+
+  async discardClaim(): Promise<void> {}
   async markCompleted(): Promise<void> {}
   async markFailed(): Promise<void> {}
 
