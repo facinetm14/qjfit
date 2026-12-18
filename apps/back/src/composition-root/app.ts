@@ -23,7 +23,18 @@ export function createApp(logger: Logger, deps: AppDependencies) {
   app.set('trust proxy', 1);
 
   app.use(express.json());
-  app.use(pinoHttp({ logger }));
+  app.use(pinoHttp({
+    logger,
+    serializers: {
+      req(req: { url?: string; headers?: Record<string, unknown> }) {
+        const headers = { ...req.headers };
+        delete headers['idempotency-key'];
+        // Ticket IDs grant access to results and must not enter request logs.
+        const url = req.url?.replace(/(\/api\/match\/)[0-9a-f-]{36}(?=\?|$)/i, '$1[redacted]');
+        return { ...req, url, headers };
+      },
+    },
+  }));
 
   app.get('/health', (_req, res) => {
     res.status(200).json({ status: 'ok' });

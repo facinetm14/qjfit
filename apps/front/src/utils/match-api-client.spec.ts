@@ -121,6 +121,14 @@ describe('submitCvMatch', () => {
     expect(result).toEqual({ kind: 'error', message: 'scoring provider unavailable' });
   });
 
+  it('recognizes a gateway interruption as unconfirmed only when the upload has a retry key', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(502, { error: 'gateway interrupted' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const id = 'eaf24479-7335-4efa-bb78-c22e8228f85a';
+    await expect(submitCvMatch(pdfFile(), {}, id)).resolves.toEqual({ kind: 'unconfirmed' });
+    expect(new Headers(fetchMock.mock.lastCall?.[1].headers).get('idempotency-key')).toBe(id);
+  });
+
   it('falls back to a generic error message when the error body cannot be parsed', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce({
       ok: false,
@@ -226,6 +234,14 @@ describe('fetchCvPreview', () => {
     const result = await fetchCvPreview(pdfFile());
 
     expect(result).toEqual({ kind: 'error', message: 'Unsupported file type.' });
+  });
+
+  it('recognizes a gateway interruption as unconfirmed only when the upload has a retry key', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(502, { error: 'gateway interrupted' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const id = 'eaf24479-7335-4efa-bb78-c22e8228f85a';
+    await expect(submitCvMatch(pdfFile(), {}, id)).resolves.toEqual({ kind: 'unconfirmed' });
+    expect(new Headers(fetchMock.mock.lastCall?.[1].headers).get('idempotency-key')).toBe(id);
   });
 
   it('falls back to a generic error message when the error body cannot be parsed', async () => {

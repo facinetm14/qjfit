@@ -81,6 +81,29 @@ describe("RedisMatchTicketStoreAdapter (integration)", () => {
     expect(ttl).toBeLessThanOrEqual(MATCH_TICKET_TTL_MS);
   });
 
+  it("atomically exposes one pending ticket and rejects conflicting payloads", async () => {
+    const requestId = randomUUID();
+    keysToClean.push(`match-claim:${requestId}`);
+    const first = newTicketId();
+    const second = newTicketId();
+    const createdAt = new Date();
+    const winners = await Promise.all([
+      adapter.claimRequest(requestId, first, "fingerprint", createdAt),
+      adapter.claimRequest(requestId, second, "fingerprint", createdAt),
+    ]);
+    const winner = winners.find((result) => result.kind === "created");
+    expect(winner?.kind).toBe("created");
+    if (winner?.kind !== "created") throw new Error("Expected one claim to own the ticket");
+    expect(winners.filter((result) => result.kind === "created")).toHaveLength(1);
+    expect(winners).toContainEqual({ kind: "replay", ticketId: winner.ticketId });
+    expect(await adapter.get(winner.ticketId)).toEqual({ id: winner.ticketId, status: "pending", createdAt });
+    expect(await adapter.claimRequest(requestId, second, "different", createdAt)).toEqual({ kind: "conflict" });
+    expect(await redis.pttl(`match-claim:${requestId}`)).toBeGreaterThan(0);
+    await adapter.markCompleted(winner.ticketId, { results: [], report: { eligible: 0, sent: 0, evaluated: 0 } });
+    await adapter.discardClaim(requestId, winner.ticketId, "fingerprint", createdAt);
+    expect(await adapter.get(winner.ticketId)).toMatchObject({ status: "completed" });
+  });
+
   it("returns null for a ticket that doesn't exist (expired or never created)", async () => {
     await expect(adapter.get(randomUUID())).resolves.toBeNull();
   });

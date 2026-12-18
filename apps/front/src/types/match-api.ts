@@ -77,7 +77,7 @@ export type ApiMatchTicket =
 
 export interface ApiCreateMatchResponse {
   readonly ticketId: string;
-  readonly remaining: number;
+  readonly remaining?: number;
 }
 
 export interface ApiCvPreviewResponse {
