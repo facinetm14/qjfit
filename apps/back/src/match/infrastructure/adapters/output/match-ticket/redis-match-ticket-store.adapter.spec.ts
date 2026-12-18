@@ -101,6 +101,7 @@ describe("RedisMatchTicketStoreAdapter (integration)", () => {
       createdAt,
       results,
       report,
+      skillEvidenceByJob: {},
     });
   });
 

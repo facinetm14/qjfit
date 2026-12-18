@@ -16,10 +16,20 @@
         <template v-else>Collectée {{ relativeTime.format(-job.daysAgo, 'day') }}</template>
       </div>
       <p>{{ job.summary }}</p>
-      <template v-if="job.reasons.length">
+      <template v-if="job.skillEvidence === undefined && job.reasons.length">
         <b>Pourquoi cette note&nbsp;?</b>
         <p v-for="reason in job.reasons" :key="reason">{{ reason }}</p>
       </template>
+      <section v-if="job.skillEvidence !== undefined" aria-label="Preuves du CV">
+        <b>Preuves du CV</b>
+        <dl v-if="job.skillEvidence.length">
+          <div v-for="({ skill, level, excerpt }, index) in job.skillEvidence" :key="index">
+            <dt>{{ skill }} · Niveau estimé : {{ level }}</dt>
+            <dd><blockquote>{{ excerpt }}</blockquote></dd>
+          </div>
+        </dl>
+        <p v-else>Aucun extrait du CV vérifié.</p>
+      </section>
       <blockquote v-if="job.citation">
         «&nbsp;{{ job.citation }}&nbsp;» <small>— CV fictif</small>
       </blockquote>

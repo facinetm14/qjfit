@@ -1,5 +1,18 @@
 import { z } from "zod";
-import type { ScoreResult } from "../../domain/score.entity.js";
+import {
+  MAX_SKILL_EVIDENCE_EXCERPT_LENGTH,
+  MAX_SKILL_EVIDENCE_PER_JOB,
+  type ScoreResult,
+} from "../../domain/score.entity.js";
+
+const declaredExcerptSchema = z.object({
+  excerpt: z.string().refine((excerpt) => excerpt.trim().length > 0),
+});
+
+const skillEvidenceSchema = declaredExcerptSchema.extend({
+  skill: z.string().trim().min(1),
+  level: z.string().trim().min(1),
+}).refine(({ excerpt }) => excerpt.length <= MAX_SKILL_EVIDENCE_EXCERPT_LENGTH);
 
 const scoreResultSchema = z.object({
   jobId: z.string().min(1),
@@ -9,6 +22,10 @@ const scoreResultSchema = z.object({
   missingSkills: z.array(z.string()),
   seniorityFit: z.string(),
   redFlags: z.array(z.string()),
+  // Reject the score if its evidence exceeds the limit. Truncating the array
+  // could leave excerpts from discarded entries in the result descriptions.
+  skillEvidence: z.custom<readonly unknown[]>(Array.isArray).catch([])
+    .refine((entries) => entries.length <= MAX_SKILL_EVIDENCE_PER_JOB).optional(),
   rawResponse: z.unknown().optional(),
 });
 
@@ -19,14 +36,29 @@ const scoreResultSchema = z.object({
  * the caller can log and drop just this one item — not the whole batch
  * (issue #16).
  */
-export function parseScoreResult(raw: unknown): ScoreResult | null {
+export function parseScoreResult(raw: unknown): (ScoreResult & {
+  readonly declaredExcerpts?: readonly string[];
+}) | null {
   const parsed = scoreResultSchema.safeParse(raw);
   if (!parsed.success) {
     return null;
   }
 
+  const { skillEvidence: candidates, ...score } = parsed.data;
+  // Even an excerpt with unusable skill metadata can be repeated in the explanation.
+  const declaredExcerpts = candidates?.flatMap((candidate) => {
+    const declared = declaredExcerptSchema.safeParse(candidate);
+    return declared.success ? [declared.data.excerpt] : [];
+  });
+  const skillEvidence = candidates?.flatMap((candidate) => {
+    const evidence = skillEvidenceSchema.safeParse(candidate);
+    return evidence.success ? [evidence.data] : [];
+  });
+
   return {
-    ...parsed.data,
-    rawResponse: parsed.data.rawResponse ?? raw,
+    ...score,
+    ...(declaredExcerpts?.length ? { declaredExcerpts } : {}),
+    ...(skillEvidence?.length ? { skillEvidence } : {}),
+    rawResponse: score.rawResponse ?? raw,
   };
 }
