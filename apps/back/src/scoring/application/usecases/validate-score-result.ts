@@ -14,6 +14,19 @@ const skillEvidenceSchema = declaredExcerptSchema.extend({
   level: z.string().trim().min(1),
 }).refine(({ excerpt }) => excerpt.length <= MAX_SKILL_EVIDENCE_EXCERPT_LENGTH);
 
+const qualificationQuoteSchema = z.object({
+  qualification: z.string().trim().min(2).max(100).refine(label => !/[\r\n]/u.test(label)),
+  jobExcerpt: z.string().trim().min(4).max(2_000),
+});
+
+function validatedQualificationQuotes(value: unknown): readonly z.infer<typeof qualificationQuoteSchema>[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 20).flatMap((entry: unknown) => {
+    const checked = qualificationQuoteSchema.safeParse(entry);
+    return checked.success ? [checked.data] : [];
+  });
+}
+
 const scoreResultSchema = z.object({
   jobId: z.string().min(1),
   score: z.number().min(0).max(100),
@@ -26,6 +39,8 @@ const scoreResultSchema = z.object({
   // could leave excerpts from discarded entries in the result descriptions.
   skillEvidence: z.custom<readonly unknown[]>(Array.isArray).catch([])
     .refine((entries) => entries.length <= MAX_SKILL_EVIDENCE_PER_JOB).optional(),
+  knockoutGaps: z.unknown().optional(),
+  optionalQualifications: z.unknown().optional(),
   rawResponse: z.unknown().optional(),
 });
 
@@ -44,7 +59,10 @@ export function parseScoreResult(raw: unknown): (ScoreResult & {
     return null;
   }
 
-  const { skillEvidence: candidates, ...score } = parsed.data;
+  const { skillEvidence: candidates, knockoutGaps: rawKnockoutGaps,
+    optionalQualifications: rawOptionalQualifications, ...score } = parsed.data;
+  const knockoutGaps = validatedQualificationQuotes(rawKnockoutGaps);
+  const optionalQualifications = validatedQualificationQuotes(rawOptionalQualifications);
   // Even an excerpt with unusable skill metadata can be repeated in the explanation.
   const declaredExcerpts = candidates?.flatMap((candidate) => {
     const declared = declaredExcerptSchema.safeParse(candidate);
@@ -57,6 +75,8 @@ export function parseScoreResult(raw: unknown): (ScoreResult & {
 
   return {
     ...score,
+    ...(knockoutGaps.length ? { knockoutGaps } : {}),
+    ...(optionalQualifications.length ? { optionalQualifications } : {}),
     ...(declaredExcerpts?.length ? { declaredExcerpts } : {}),
     ...(skillEvidence?.length ? { skillEvidence } : {}),
     rawResponse: score.rawResponse ?? raw,

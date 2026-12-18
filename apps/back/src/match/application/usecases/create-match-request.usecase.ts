@@ -205,7 +205,15 @@ export class CreateMatchRequestUseCase {
       );
       return;
     }
-    await this.matchTicketStore.markCompleted(ticketId, { results, report }, remaining, skillEvidenceByJob);
+    const completedReport = criteria.minimumSalary === undefined
+      ? report
+      : { ...report, appliedMinimumSalary: criteria.minimumSalary };
+    await this.matchTicketStore.markCompleted(
+      ticketId,
+      { results, report: completedReport },
+      remaining,
+      skillEvidenceByJob,
+    );
   }
 
   private async refundAttempt(

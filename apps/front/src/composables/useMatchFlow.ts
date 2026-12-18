@@ -3,7 +3,7 @@ import type { MatchedJob } from '../types/job.js';
 import type { ApiMatchTicket, ApiScoringReport } from '../types/match-api.js';
 import type { SearchCriteria } from '../types/search-criteria.js';
 import { fetchCvPreview, fetchMatchTicket, submitCvMatch } from '../utils/match-api-client.js';
-import { toMatchedJob } from '../utils/map-scored-job.js';
+import { toMatchedJobs } from '../utils/map-scored-job.js';
 import { asSourceRanges, visibleSections } from '../utils/cv-preview.js';
 import type { HiddenPassage, TextRange } from '../utils/cv-preview.js';
 import { validateCvFile } from '../utils/validate-cv-file.js';
@@ -183,10 +183,7 @@ export function createMatchFlow() {
           showFailure(ticket.error);
         } else {
           const now = new Date();
-          const evidenceByJob = ticket.skillEvidenceByJob;
-          results.value = ticket.results.map((job) =>
-            toMatchedJob(job, now, evidenceByJob === undefined ? undefined : evidenceByJob[job.job.id] ?? [])
-          );
+          results.value = toMatchedJobs(ticket, now);
           report.value = ticket.report;
           panel.value = 'results';
         }

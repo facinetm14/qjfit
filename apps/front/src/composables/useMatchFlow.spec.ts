@@ -495,7 +495,12 @@ describe('createMatchFlow', () => {
     vi.spyOn(matchApiClient, 'fetchMatchTicket')
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce({ kind: 'ok', ticket: { id, status: 'pending', createdAt: new Date().toISOString() } })
-      .mockResolvedValueOnce({ kind: 'ok', ticket: { id, status: 'completed', createdAt: new Date().toISOString(), results: [scoredJobFixture()] } });
+      .mockResolvedValueOnce({ kind: 'ok', ticket: {
+        id, status: 'completed', createdAt: new Date().toISOString(),
+        results: [scoredJobFixture({ job: { ...scoredJobFixture().job, salaryLabel: '40–47 k€' } })],
+        report: { eligible: 1, sent: 1, evaluated: 1, appliedMinimumSalary: 45000 },
+        skillEvidenceByJob: { 'job-1': [{ skill: 'Python', level: 'Confirmé', excerpt: 'Projet fictif en Python' }] }
+      } });
     const flow = createMatchFlow();
     const run = flow.resumeMatch();
     expect(flow.panel.value).toBe('scanning');
@@ -507,7 +512,14 @@ describe('createMatchFlow', () => {
     await run;
     expect(flow.panel.value).toBe('results');
     expect(submit).not.toHaveBeenCalled();
+    expect(flow.results.value[0]).toMatchObject({
+      salaryLabel: '40–47 k€',
+      appliedMinimumSalary: 45000,
+      skillEvidence: [{ skill: 'Python', excerpt: 'Projet fictif en Python' }]
+    });
+    expect(flow.report.value?.appliedMinimumSalary).toBe(45000);
     expect(readMatchReceipt()).toEqual({ id, startedAt });
+    expect([...data.values()]).toEqual([JSON.stringify({ id, startedAt })]);
   });
 
   it('does not resubmit when the server confirms the resumed ticket has expired', async () => {

@@ -15,6 +15,8 @@
         </template>
         <template v-else>Collectée {{ relativeTime.format(-job.daysAgo, 'day') }}</template>
       </div>
+      <p v-if="publishedSalary"><b>Rémunération :</b> {{ publishedSalary }}</p>
+      <p v-if="salaryMinimumExplanation">{{ salaryMinimumExplanation }}</p>
       <p>{{ job.summary }}</p>
       <template v-if="job.skillEvidence === undefined && job.reasons.length">
         <b>Pourquoi cette note&nbsp;?</b>
@@ -50,6 +52,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import { explainSalaryMinimum, formatPublishedSalary } from '../utils/published-salary.js';
 import { remotePolicyLabel, scoreTier, sourceLabel, type MatchedJob } from '../types/job.js';
 
 interface Props {
@@ -67,6 +70,9 @@ const publicationDate = computed(() => {
     ? dateFormat.format(date)
     : null;
 });
+
+const publishedSalary = computed(() => formatPublishedSalary(props.job));
+const salaryMinimumExplanation = computed(() => explainSalaryMinimum(props.job, props.job.appliedMinimumSalary));
 
 const offerUrl = computed(() => {
   return /^https?:\/\//i.test(props.job.url) ? props.job.url : null;

@@ -42,6 +42,10 @@ export interface MatchedJob {
   readonly rankingScore?: number;
   readonly daysAgo: number;
   readonly publishedAt?: string;
+  readonly salaryLabel?: string;
+  readonly salaryMin?: number;
+  readonly salaryMax?: number;
+  readonly appliedMinimumSalary?: number;
   readonly citation?: string;
   readonly summary: string;
   readonly reasons: readonly string[];
