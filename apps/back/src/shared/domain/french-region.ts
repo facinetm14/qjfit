@@ -130,3 +130,17 @@ export function extractDepartmentCode(location: string): string | null {
   const match = /^(2[AB]|\d{2,3})\s*-/i.exec(location.trim());
   return match?.[1] ? match[1].toUpperCase() : null;
 }
+
+export const FRENCH_CITY_REGIONS = {
+  Paris: "Île-de-France",
+  Lyon: "Auvergne-Rhône-Alpes",
+  Marseille: "Provence-Alpes-Côte d'Azur",
+  Toulouse: "Occitanie",
+  Bordeaux: "Nouvelle-Aquitaine",
+  Lille: "Hauts-de-France",
+  Nantes: "Pays de la Loire",
+  Nice: "Provence-Alpes-Côte d'Azur",
+  Strasbourg: "Grand Est",
+  Rennes: "Bretagne",
+  Montpellier: "Occitanie",
+} as const;

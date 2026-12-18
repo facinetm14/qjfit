@@ -38,6 +38,9 @@ const MAX_PAGE_SPAN = 150;
 // 0-1149)`). Paging past this index isn't a "get more" problem, it's a hard
 // platform limit.
 const MAX_NAVIGABLE_LAST_INDEX = 1149;
+// Use the terminal window supported by the reference client. A start
+// index above 1000 is not required to reach the documented cap.
+const LAST_WINDOW_START = MAX_NAVIGABLE_LAST_INDEX - MAX_PAGE_SPAN + 1;
 
 // This app's registered France Travail rate limit; page requests are spaced
 // out to stay under it instead of relying on 429 retries.
@@ -212,7 +215,7 @@ const franceTravailResponseSchema = z.object({
 
 export interface FranceTravailConnectorOptions {
   readonly baseUrl: string;
-  // Requested `range` window size per page — clamped to MAX_PAGE_SPAN (150).
+  // Requested window size before the terminal page, clamped to 150.
   readonly pageSize: number;
   readonly fetcher?: Fetcher;
   readonly sleep?: (ms: number) => Promise<void>;
@@ -252,7 +255,12 @@ export class FranceTravailConnector implements FetchSourcePort {
 
       isFirstRequest = false;
 
-      const rangeEnd = Math.min(offset + pageSize - 1, MAX_NAVIGABLE_LAST_INDEX);
+      // Split the page before the terminal window to avoid a gap or
+      // overlap. That last window may exceed the configured page size,
+      // but never exceeds the 150-result API page span.
+      const rangeEnd = offset === LAST_WINDOW_START
+        ? MAX_NAVIGABLE_LAST_INDEX
+        : Math.min(offset + pageSize - 1, LAST_WINDOW_START - 1);
       const requestedCount = rangeEnd - offset + 1;
       const url = `${this.options.baseUrl}/offres/search?range=${offset}-${rangeEnd}${scopedQueryParams}`;
       const response = await this.fetchWithRetry(
@@ -285,7 +293,7 @@ export class FranceTravailConnector implements FetchSourcePort {
       jobs.push(...pageJobs);
 
       const total = parseContentRangeTotal(response);
-      offset += pageSize;
+      offset = rangeEnd + 1;
 
       const receivedFullPage = parsed.data.resultats.length >= requestedCount;
       const reachedKnownTotal = total !== null && offset >= total;
