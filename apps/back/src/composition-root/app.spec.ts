@@ -39,6 +39,7 @@ import {
 
 const canBindLocalPort = process.env.ALLOW_LOCAL_BIND === "1";
 const maybeIt = canBindLocalPort ? it : it.skip;
+const incrementalIt = canBindLocalPort || process.env.GITHUB_ACTIONS === "true" ? it : it.skip;
 
 class FakeRateLimiter implements RateLimiterPort {
   private readonly countsByIp = new Map<string, number>();
@@ -287,7 +288,7 @@ describe("createApp", () => {
   });
 
   describe("POST /api/match + GET /api/match/:id", () => {
-    maybeIt("reuses only exact evaluated job versions for the same ranking revision before scoring", async () => {
+    incrementalIt("reuses only exact evaluated job versions for the same ranking revision before scoring", async () => {
       const fixture = Array.from({ length: 13 }, (_, index) => buildJob({
         id: `offer-${index}`, conditionsVersion: "a".repeat(64),
       }));
@@ -300,6 +301,12 @@ describe("createApp", () => {
       const metadata = await request(app).get("/api/match/ranking-context");
       expect(metadata.body).toEqual({ revision });
       expect(metadata.headers["cache-control"]).toBe("no-store");
+      const invalid = await request(app).post("/api/match").send({
+        cvMarkdown: "Backend Developer, Paris, CDI, Node.js.",
+        incremental: { expectedRevision: revision, evaluatedOfferDigests: ["wrong digest"] },
+      });
+      expect(invalid.status).toBe(400);
+      expect(scorer.calls).toHaveLength(0);
       const offers = (items: readonly Job[]) => items.map(({ id, conditionsVersion }) =>
         createHash("sha256").update(JSON.stringify([id, conditionsVersion])).digest("hex"));
       const run = async (attempt: number, evaluatedOfferDigests?: readonly string[], expectedRevision = revision) => {

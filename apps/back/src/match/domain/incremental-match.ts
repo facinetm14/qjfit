@@ -6,8 +6,8 @@ export interface IncrementalMatch {
   readonly evaluatedOfferDigests: readonly string[];
 }
 
-export function applyIncrementalMatch(
-  eligible: readonly Job[],
+export function applyIncrementalMatch<T extends Pick<Job, "id" | "conditionsVersion">>(
+  eligible: readonly T[],
   request: IncrementalMatch | undefined,
   rankingRevision: string | undefined,
 ) {
