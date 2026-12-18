@@ -69,18 +69,19 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           source: docker-compose.prod.yml
-          target: ${{ secrets.VPS_DEPLOY_PATH }}
+          target: ${{ secrets.VPS_DEPLOY_PATH }}/.releases/${{ github.run_id }}-${{ github.run_attempt }}
           strip_components: 0
       - name: Render .env, pull images, and restart services on VPS
         uses: appleboy/ssh-action@v1.2.0
         env:
           DEPLOY_PATH: ${{ secrets.VPS_DEPLOY_PATH }}
           GITHUB_SHA: ${{ github.sha }}
+          RELEASE_RUN_ID: ${{ github.run_id }}
+          RELEASE_RUN_ATTEMPT: ${{ github.run_attempt }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
-          APP_NODE_ENV: ${{ secrets.NODE_ENV }}
           APP_PORT: ${{ secrets.PORT }}
           CORS_ORIGIN: ${{ secrets.CORS_ORIGIN }}
           VITE_API_URL: ${{ secrets.VITE_API_URL }}
@@ -91,7 +92,7 @@ jobs:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
-          envs: DEPLOY_PATH,GITHUB_SHA,DATABASE_URL,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,APP_NODE_ENV,APP_PORT,CORS_ORIGIN,VITE_API_URL,OPENROUTER_API_KEY,FRANCE_TRAVAIL_CLIENT_ID,FRANCE_TRAVAIL_CLIENT_SECRET
+          envs: DEPLOY_PATH,GITHUB_SHA,RELEASE_RUN_ID,RELEASE_RUN_ATTEMPT,DATABASE_URL,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,APP_PORT,CORS_ORIGIN,VITE_API_URL,OPENROUTER_API_KEY,FRANCE_TRAVAIL_CLIENT_ID,FRANCE_TRAVAIL_CLIENT_SECRET
           script: |
             set -eu
             cd "${DEPLOY_PATH:?Configure VPS_DEPLOY_PATH}"
@@ -100,30 +101,37 @@ jobs:
             : "${POSTGRES_USER:?Configure the POSTGRES_USER GitHub Actions secret}"
             : "${POSTGRES_PASSWORD:?Configure the POSTGRES_PASSWORD GitHub Actions secret}"
             : "${POSTGRES_DB:?Configure the POSTGRES_DB GitHub Actions secret}"
-            : "${APP_PORT:?Configure the PORT GitHub Actions secret}"
+            if [ "${APP_PORT:-3000}" != "3000" ]; then
+              echo "The production API must use port 3000 to match its Traefik route" >&2
+              exit 1
+            fi
             : "${CORS_ORIGIN:?Configure the CORS_ORIGIN GitHub Actions secret}"
             : "${OPENROUTER_API_KEY:?Configure the OPENROUTER_API_KEY GitHub Actions secret}"
             : "${FRANCE_TRAVAIL_CLIENT_ID:?Configure the FRANCE_TRAVAIL_CLIENT_ID GitHub Actions secret}"
             : "${FRANCE_TRAVAIL_CLIENT_SECRET:?Configure the FRANCE_TRAVAIL_CLIENT_SECRET GitHub Actions secret}"
             umask 077
-            env_tmp="$(mktemp .env.release.XXXXXX)"
+            release_dir=".releases/${RELEASE_RUN_ID:?}-${RELEASE_RUN_ATTEMPT:?}"
+            test -f "$release_dir/docker-compose.prod.yml"
+            env_tmp="$release_dir/.env"
             trap 'rm -f -- "$env_tmp"' EXIT
             cat > "$env_tmp" <<ENVEOF
             DATABASE_URL=$DATABASE_URL
             POSTGRES_USER=$POSTGRES_USER
             POSTGRES_PASSWORD=$POSTGRES_PASSWORD
             POSTGRES_DB=$POSTGRES_DB
-            NODE_ENV=$APP_NODE_ENV
-            PORT=$APP_PORT
+            NODE_ENV=production
+            PORT=3000
             CORS_ORIGIN=$CORS_ORIGIN
             VITE_API_URL=$VITE_API_URL
             OPENROUTER_API_KEY=$OPENROUTER_API_KEY
             FRANCE_TRAVAIL_CLIENT_ID=$FRANCE_TRAVAIL_CLIENT_ID
             FRANCE_TRAVAIL_CLIENT_SECRET=$FRANCE_TRAVAIL_CLIENT_SECRET
             ENVEOF
+            # Preflight the new files without replacing the active deployment's configuration.
+            docker compose -p qjfit-release-preflight -f "$release_dir/docker-compose.prod.yml" config --quiet
+            docker compose -p qjfit-release-preflight -f "$release_dir/docker-compose.prod.yml" pull
             mv -- "$env_tmp" .env
-            docker compose -f docker-compose.prod.yml config --quiet
-            docker compose -f docker-compose.prod.yml pull
+            mv -- "$release_dir/docker-compose.prod.yml" docker-compose.prod.yml
             docker compose -f docker-compose.prod.yml up -d --wait --wait-timeout 180
             test "$(docker compose -f docker-compose.prod.yml exec -T redis redis-cli ping)" = PONG
       - name: Verify the public frontend and API over HTTPS
