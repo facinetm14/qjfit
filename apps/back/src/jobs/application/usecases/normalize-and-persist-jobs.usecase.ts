@@ -54,7 +54,7 @@ export class NormalizeAndPersistJobsUseCase implements NormalizeAndPersistJobsPo
       contractType: rawJob.contractType ?? "Other",
       remotePolicy: workMode(rawJob.description),
       ...(rawJob.publishedAt ? { publishedAt: rawJob.publishedAt } : {}),
-      ...(publishedSalary ? { salaryLabel: publishedSalary, ...annualSalary(publishedSalary) } : {}),
+      ...(publishedSalary ? { salaryLabel: publishedSalary, salaryOrigin: rawJob.salaryOrigin ?? "unknown", ...annualSalary(publishedSalary) } : {}),
       description: rawJob.description.trim(),
       url: rawJob.url.trim(),
       source: rawJob.source,

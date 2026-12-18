@@ -27,6 +27,7 @@ export interface ApiJob {
   readonly dedupKey: string;
   readonly fetchedAt: string;
   readonly publishedAt?: string | null;
+  readonly conditionsVersion?: string;
   readonly salaryLabel?: string;
   readonly salaryMin?: number | null;
   readonly salaryMax?: number | null;

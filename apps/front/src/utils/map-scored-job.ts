@@ -25,6 +25,7 @@ export function toMatchedJob(
     rankingScore: scoredJob.rankingScore,
     daysAgo: daysSince(new Date(scoredJob.job.fetchedAt), now),
     ...(scoredJob.job.publishedAt ? { publishedAt: scoredJob.job.publishedAt } : {}),
+    ...(scoredJob.job.conditionsVersion ? { conditionsVersion: scoredJob.job.conditionsVersion } : {}),
     ...(scoredJob.job.salaryLabel ? { salaryLabel: scoredJob.job.salaryLabel } : {}),
     ...(scoredJob.job.salaryMin != null ? { salaryMin: scoredJob.job.salaryMin } : {}),
     ...(scoredJob.job.salaryMax != null ? { salaryMax: scoredJob.job.salaryMax } : {}),

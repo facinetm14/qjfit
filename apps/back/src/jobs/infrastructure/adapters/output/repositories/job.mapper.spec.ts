@@ -44,6 +44,7 @@ describe("toDomainJob", () => {
       salaryLabel: "Annuel de 50000 Euros à 70000 Euros",
       salaryMin: 50000,
       salaryMax: 70000,
+      conditionsVersion: expect.stringMatching(/^[a-f0-9]{64}$/),
     });
     expect(job).not.toHaveProperty("createdAt");
   });

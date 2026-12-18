@@ -1,3 +1,4 @@
+import type { SalaryOrigin } from "@shared/domain/salary-origin.js";
 import type { ContractType, RemotePolicy } from "./job.entity.js";
 
 export interface NormalizedJobInput {
@@ -14,6 +15,7 @@ export interface NormalizedJobInput {
   readonly fetchedAt: Date;
   readonly publishedAt?: Date | null;
   readonly salaryLabel?: string;
+  readonly salaryOrigin?: SalaryOrigin;
   readonly salaryMin?: number | null;
   readonly salaryMax?: number | null;
 }

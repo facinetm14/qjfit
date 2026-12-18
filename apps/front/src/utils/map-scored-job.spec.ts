@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { toMatchedJob } from './map-scored-job.js';
+import { formatPublishedSalary } from './published-salary.js';
 import type { ApiScoredJob } from '../types/match-api.js';
 
 function buildScoredJob(overrides: Partial<ApiScoredJob> = {}): ApiScoredJob {
@@ -62,4 +63,20 @@ describe('toMatchedJob', () => {
 
     expect(result.daysAgo).toBe(0);
   });
+});
+
+it('keeps the conditions version and winning salary together in the visible result', () => {
+  const conditionsVersion = 'a'.repeat(64);
+  const label = '42 000–49 000 € fixes par an';
+  const base = buildScoredJob();
+  const result = toMatchedJob(buildScoredJob({ job: {
+    ...base.job,
+    conditionsVersion,
+    salaryLabel: label,
+    salaryMin: 42000,
+    salaryMax: 49000,
+  } }), new Date('2026-07-24T00:00:00.000Z'));
+  expect(result).toMatchObject({ conditionsVersion, salaryMin: 42000, salaryMax: 49000 });
+  expect(formatPublishedSalary(result)).toBe(label);
+  expect(toMatchedJob(base, new Date('2026-07-24T00:00:00.000Z'))).not.toHaveProperty('conditionsVersion');
 });

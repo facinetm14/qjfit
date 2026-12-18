@@ -1,3 +1,4 @@
+import { jobConditionsVersion } from "@jobs/domain/salary-evidence.js";
 import type {
   ContractType,
   Job,
@@ -41,5 +42,6 @@ export function toDomainJob(record: PrismaJobRecord): Job {
     ...(record.salaryLabel ? { salaryLabel: record.salaryLabel } : {}),
     salaryMin: record.salaryMin ?? null,
     salaryMax: record.salaryMax ?? null,
+    conditionsVersion: jobConditionsVersion(record),
   };
 }

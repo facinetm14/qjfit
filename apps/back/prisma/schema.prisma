@@ -23,6 +23,12 @@ enum RemotePolicy {
   Unknown
 }
 
+enum SalaryOrigin {
+  employer
+  platform
+  unknown
+}
+
 enum RunStatus {
   pending
   running
@@ -43,6 +49,8 @@ model Job {
   sourceJobId    String?
   dedupKey       String
   salaryLabel    String?
+  salaryOrigin   SalaryOrigin?
+  salarySourceKey String?
   salaryMin      Int?
   salaryMax      Int?
   experienceMin  Int?
