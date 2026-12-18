@@ -287,6 +287,34 @@ describe("createApp", () => {
     expect(response.status).toBe(404);
   });
 
+  incrementalIt("looks up public offer availability through a bounded no-store POST", async () => {
+    const readAvailability = jest.fn(async () => new Map<string, import("@jobs/domain/source-occurrence.js").OfferAvailability>([
+      ["open-1", { status: "active", source: "wttj-rss", url: "https://www.welcometothejungle.com/fr/companies/demo/jobs/backend", observedAt: 12 }],
+      ["closed-1", { status: "closed" }],
+    ]));
+    const deps = { ...buildDeps(), offerAvailability: { readAvailability } };
+    const app = createApp(pino({ enabled: false }), deps);
+    const good = await request(app).post("/api/jobs/availability").send({ ids: ["open-1", "closed-1", "absent", "open-1"] });
+    expect(good.status).toBe(200);
+    expect(good.headers["cache-control"]).toBe("no-store");
+    expect(good.body.offers).toEqual([
+      { id: "open-1", status: "active", source: "wttj-rss", url: "https://www.welcometothejungle.com/fr/companies/demo/jobs/backend" },
+      { id: "closed-1", status: "closed" },
+      { id: "absent", status: "unverified" },
+    ]);
+    expect(readAvailability).toHaveBeenCalledTimes(1);
+    expect(readAvailability).toHaveBeenCalledWith(["open-1", "closed-1", "absent"], expect.any(Number));
+    for (const body of [
+      { ids: ["https://example.invalid/job"] }, { ids: [] }, { ids: ["open-1"], url: "https://example.invalid" },
+      { ids: Array.from({ length: 101 }, (_, n) => `id-${n}`) },
+    ]) {
+      const bad = await request(app).post("/api/jobs/availability").send(body);
+      expect(bad.status).toBe(400);
+      expect(bad.headers["cache-control"]).toBe("no-store");
+    }
+    expect(readAvailability).toHaveBeenCalledTimes(1);
+  });
+
   describe("POST /api/match + GET /api/match/:id", () => {
     incrementalIt("reuses only exact evaluated job versions for the same ranking revision before scoring", async () => {
       const fixture = Array.from({ length: 13 }, (_, index) => buildJob({

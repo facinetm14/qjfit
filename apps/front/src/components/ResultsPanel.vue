@@ -48,7 +48,8 @@
       </label>
     </div>
     <div class="offer-list">
-      <ResultCard v-for="job in filteredJobs" :key="job.id" :job="job" :initially-open="example && job.id === jobs[0]?.id" />
+      <ResultCard v-for="job in filteredJobs" :key="job.id" :job="job" :example="example"
+        :availability="availability.get(job.id)" :initially-open="example && job.id === jobs[0]?.id" />
       <div v-if="!jobs.length" class="selected">
         <strong>Aucune offre envoyée</strong>
         <p>Vérifiez le poste et la mobilité indiqués dans votre CV, puis réessayez.</p>
@@ -70,6 +71,7 @@
 import { computed, toRef } from 'vue';
 import { EXAMPLE_CV } from '../data/example-ranking.js';
 import { useJobFilters } from '../composables/useJobFilters.js';
+import { useOfferAvailability } from '../composables/useOfferAvailability.js';
 import { jobsToCsv } from '../utils/export-csv.js';
 import { downloadCsv } from '../utils/download-csv.js';
 import { ALL_CONTRACTS, ALL_REMOTE, ALL_SOURCES, type MatchedJob } from '../types/job.js';
@@ -80,12 +82,16 @@ import ResultCard from './ResultCard.vue';
 interface Props {
   jobs: readonly MatchedJob[];
   example: boolean;
+  checkAvailability?: boolean;
   report?: ApiScoringReport | undefined;
   attemptReturned?: boolean;
   quota?: string;
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), { checkAvailability: true });
+const availability = useOfferAvailability(() =>
+  props.example || props.checkAvailability === false ? [] : props.jobs.map(job => job.id));
+
 const {
   minScore, sources, contracts, remotePolicies, recencyWindow, sortOrder, filteredJobs,
   toggleSource, toggleContract, toggleRemote, setRecencyWindow

@@ -9,7 +9,11 @@ import { createMatchRouter } from '@match/infrastructure/adapters/input/rest/mat
 import type { ScoringAvailabilityReader } from '@scoring/application/ports/scoring-availability.port.js';
 import { createScoringAvailabilityRouter, type ScoringAvailabilityPolicy } from '@scoring/infrastructure/adapters/input/rest/scoring-availability.controller.js';
 
+import type { OfferAvailabilityReader } from '@jobs/application/ports/offer-availability-reader.port.js';
+import { createOfferAvailabilityRouter } from '@jobs/infrastructure/adapters/input/rest/offer-availability.controller.js';
+
 export interface AppDependencies {
+  readonly offerAvailability?: OfferAvailabilityReader;
   readonly rankingRevision?: string;
   readonly scoringAvailability?: ScoringAvailabilityReader;
   readonly scoringAvailabilityPolicy?: ScoringAvailabilityPolicy;
@@ -27,6 +31,10 @@ export function createApp(logger: Logger, deps: AppDependencies) {
   // client-supplied header can never spoof the rate limiter this way.
   app.set('trust proxy', 1);
 
+  app.use('/api/jobs/availability', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   app.use(express.json());
   app.use(pinoHttp({
     logger,
@@ -47,6 +55,9 @@ export function createApp(logger: Logger, deps: AppDependencies) {
 
   if (deps.scoringAvailability) {
     app.use('/api/scoring/availability', createScoringAvailabilityRouter(deps.scoringAvailability, deps.scoringAvailabilityPolicy));
+  }
+  if (deps.offerAvailability) {
+    app.use('/api/jobs/availability', createOfferAvailabilityRouter(deps.offerAvailability));
   }
   app.use('/api/match', createMatchRouter(deps));
 
