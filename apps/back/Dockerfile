@@ -38,7 +38,8 @@ CMD ["yarn", "workspace", "@qjfit/back", "dev"]
 # never as a long-running container.
 # ---------------------------------------------------------------------------
 FROM deps AS migrate
-CMD ["yarn", "workspace", "@qjfit/back", "prisma:migrate:deploy"]
+USER node
+CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy", "--schema", "apps/back/prisma/schema.prisma"]
 
 # ---------------------------------------------------------------------------
 # build: compile TypeScript.

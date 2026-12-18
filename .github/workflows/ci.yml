@@ -1,9 +1,13 @@
 name: CI
 
 on:
+  workflow_call:
   pull_request:
   push:
     branches: ["**"]
+
+permissions:
+  contents: read
 
 jobs:
   quality:
@@ -48,3 +52,20 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://QJFit:password@localhost:5432/QJFit
           TEST_REDIS_URL: redis://localhost:6379
+
+  release-compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Validate the production Compose contract
+        shell: bash
+        run: |
+          fixture="$(mktemp -d)"
+          trap 'rm -rf -- "$fixture"' EXIT
+          cp docker-compose.prod.yml "$fixture/"
+          cp .env.example "$fixture/.env"
+          docker compose -f "$fixture/docker-compose.prod.yml" config --format json |
+            node ops/check-release-compose.mjs
