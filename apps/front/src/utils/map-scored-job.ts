@@ -1,5 +1,5 @@
 import type { MatchedJob } from '../types/job.js';
-import type { ApiScoredJob, ApiSkillEvidence } from '../types/match-api.js';
+import type { ApiMatchTicket, ApiScoredJob, ApiSkillEvidence } from '../types/match-api.js';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -10,7 +10,8 @@ function daysSince(date: Date, now: Date): number {
 export function toMatchedJob(
   scoredJob: ApiScoredJob,
   now: Date,
-  skillEvidence?: readonly ApiSkillEvidence[]
+  skillEvidence?: readonly ApiSkillEvidence[],
+  appliedMinimumSalary?: number
 ): MatchedJob {
   return {
     id: scoredJob.job.id,
@@ -24,6 +25,10 @@ export function toMatchedJob(
     rankingScore: scoredJob.rankingScore,
     daysAgo: daysSince(new Date(scoredJob.job.fetchedAt), now),
     ...(scoredJob.job.publishedAt ? { publishedAt: scoredJob.job.publishedAt } : {}),
+    ...(scoredJob.job.salaryLabel ? { salaryLabel: scoredJob.job.salaryLabel } : {}),
+    ...(scoredJob.job.salaryMin != null ? { salaryMin: scoredJob.job.salaryMin } : {}),
+    ...(scoredJob.job.salaryMax != null ? { salaryMax: scoredJob.job.salaryMax } : {}),
+    ...(appliedMinimumSalary === undefined ? {} : { appliedMinimumSalary }),
     summary: scoredJob.summary,
     reasons: scoredJob.matchReasons,
     ...(skillEvidence === undefined ? {} : { skillEvidence }),
@@ -31,4 +36,16 @@ export function toMatchedJob(
     full: scoredJob.job.description,
     url: scoredJob.job.url
   };
+}
+
+export function toMatchedJobs(ticket: Extract<ApiMatchTicket, { status: 'completed' }>, now: Date): MatchedJob[] {
+  const evidenceByJob = ticket.skillEvidenceByJob;
+  return ticket.results.map((job) =>
+    toMatchedJob(
+      job,
+      now,
+      evidenceByJob === undefined ? undefined : evidenceByJob[job.job.id] ?? [],
+      ticket.report?.appliedMinimumSalary
+    )
+  );
 }
