@@ -6,9 +6,13 @@ import type { GetMatchTicketUseCase } from '@match/application/usecases/get-matc
 import type { PreviewCvTextUseCase } from '@cv/application/usecases/preview-cv-text.usecase.js';
 import type { CvUploadRateLimiterPort } from '@rate-limiting/application/ports/cv-upload-rate-limiter.port.js';
 import { createMatchRouter } from '@match/infrastructure/adapters/input/rest/match.controller.js';
+import type { ScoringAvailabilityReader } from '@scoring/application/ports/scoring-availability.port.js';
+import { createScoringAvailabilityRouter, type ScoringAvailabilityPolicy } from '@scoring/infrastructure/adapters/input/rest/scoring-availability.controller.js';
 
 export interface AppDependencies {
   readonly rankingRevision?: string;
+  readonly scoringAvailability?: ScoringAvailabilityReader;
+  readonly scoringAvailabilityPolicy?: ScoringAvailabilityPolicy;
   readonly createMatchRequestUseCase: CreateMatchRequestUseCase;
   readonly previewCvTextUseCase: PreviewCvTextUseCase;
   readonly cvUploadRateLimiter: CvUploadRateLimiterPort;
@@ -41,6 +45,9 @@ export function createApp(logger: Logger, deps: AppDependencies) {
     res.status(200).json({ status: 'ok' });
   });
 
+  if (deps.scoringAvailability) {
+    app.use('/api/scoring/availability', createScoringAvailabilityRouter(deps.scoringAvailability, deps.scoringAvailabilityPolicy));
+  }
   app.use('/api/match', createMatchRouter(deps));
 
   return app;

@@ -1,6 +1,6 @@
 // @vitest-environment vue-client-renderer
 import { expect, it, vi } from 'vitest';
-import { nextTick } from 'vue';
+import { defineComponent, h, nextTick, ref } from 'vue';
 import PreparationPanel from './PreparationPanel.vue';
 import { renderer, TestNode } from '../../test/vue-client-renderer.js';
 
@@ -83,6 +83,71 @@ it('prefills the detected role, allows clearing, and submits corrections', async
     expect(onSubmit).toHaveBeenLastCalledWith({
       targetRole: 'Data Engineer', publishedWithinHours: '48', remotePolicy: 'Full', minimumSalary: 45000
     });
+  } finally {
+    app.unmount();
+  }
+});
+
+it('disables submission but still allows choosing another CV during replacement', async () => {
+  const root = new TestNode('#root');
+  const onReplace = vi.fn();
+  const onSubmit = vi.fn();
+  const app = renderer.createApp(PreparationPanel, {
+    filename: 'A.pdf', loading: true, replacing: true, markdown: 'Texte anonymisé de A',
+    error: null, hiddenPassages: [], onReplace, onSubmit
+  });
+  const doc = new File(['C'], 'C.pdf', { type: 'application/pdf' });
+  app.mount(root);
+  try {
+    expect(root.find(node => node.props.type === 'submit')?.props.disabled).toBe(true);
+    root.find(node => node.tag === 'form')!.fire('onSubmit');
+    expect(onSubmit).not.toHaveBeenCalled();
+    const input = root.find(node => node.props.type === 'file')!;
+    Object.assign(input, { files: [doc] });
+    input.fire('onChange');
+    expect(onReplace).toHaveBeenCalledExactlyOnceWith(doc);
+    expect(input.value).toBe('');
+  } finally {
+    app.unmount();
+  }
+});
+
+it('clears selection and occurrence search when a different accepted CV has the same name and text', async () => {
+  const root = new TestNode('#root');
+  const revision = ref(1);
+  const onHide = vi.fn();
+  const app = renderer.createApp(defineComponent({
+    setup: () => () => {
+      const props = {
+        filename: 'cv.pdf',
+        cvRevision: revision.value,
+        loading: false,
+        markdown: 'Paris, Lyon, Paris',
+        error: null,
+        hiddenPassages: [],
+        onHide
+      };
+      return h(PreparationPanel, props);
+    }
+  }));
+  app.mount(root);
+  try {
+    const textarea = root.find(node => node.tag === 'textarea')!;
+    textarea.selectionEnd = 5;
+    textarea.fire('onSelect');
+    await nextTick();
+    const hide = () => root.find(node => node.tag === 'button' && node.props.class === 'secondary')!;
+    expect(hide().props.disabled).toBe(false);
+    const occurrenceStatus = () => root.find(node => node.props.role === 'status');
+    expect(occurrenceStatus()).toBeDefined();
+
+    revision.value = 2;
+    await nextTick();
+
+    expect(hide().props.disabled).toBe(true);
+    expect(occurrenceStatus()).toBeUndefined();
+    hide().fire('onClick');
+    expect(onHide).not.toHaveBeenCalled();
   } finally {
     app.unmount();
   }

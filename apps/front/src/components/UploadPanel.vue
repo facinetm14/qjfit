@@ -34,13 +34,16 @@
           <h2>Déposer mon CV</h2>
           <span class="quota">{{ quota }}</span>
         </div>
+        <p v-if="availabilityMessage" class="hint" role="status">{{ availabilityMessage }}</p>
+        <button v-if="availabilityBlocked && availabilityMessage" type="button" class="secondary"
+          :disabled="availabilityChecking" @click="emit('refreshAvailability')">Vérifier la disponibilité</button>
         <div class="zone" :class="{ drop: dragging }"
-          @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="dropFile">
+          @dragover.prevent="dragging = !props.availabilityBlocked" @dragleave="dragging = false" @drop.prevent="dropFile">
           <div class="upload-icon" aria-hidden="true">↑</div>
           <div><b>Glissez votre CV ici</b><p class="meta">PDF ou DOCX · 5 Mo maximum</p></div>
-          <button type="button" class="primary" @click="fileInput?.click()">Choisir un fichier</button>
+          <button type="button" class="primary" :disabled="availabilityBlocked" @click="fileInput?.click()">Choisir un fichier</button>
         </div>
-        <input ref="fileInput" hidden type="file" accept=".pdf,.docx" @change="pickFile">
+        <input ref="fileInput" hidden type="file" accept=".pdf,.docx" :disabled="availabilityBlocked" @change="pickFile">
         <p v-if="fileError" class="err" role="alert">{{ fileError }}</p>
         <a class="link" href="#exemple">Voir un exemple de classement →</a>
         <p class="privacy-note">
@@ -58,22 +61,25 @@ interface Props {
   scanning: boolean;
   quota: string;
   fileError: string | null;
+  availabilityMessage?: string | null;
+  availabilityBlocked?: boolean;
+  availabilityChecking?: boolean;
 }
 
-defineProps<Props>();
-const emit = defineEmits<{ files: [files: FileList] }>();
+const props = defineProps<Props>();
+const emit = defineEmits<{ files: [files: FileList]; refreshAvailability: [] }>();
 const fileInput = ref<HTMLInputElement | null>(null);
 const dragging = ref(false);
 
 function pickFile(event: Event) {
   const input = event.target as HTMLInputElement;
-  if (input.files?.length) emit('files', input.files);
+  if (!props.availabilityBlocked && input.files?.length) emit('files', input.files);
   input.value = '';
 }
 
 function dropFile(event: DragEvent) {
   dragging.value = false;
   const files = event.dataTransfer?.files;
-  if (files?.length) emit('files', files);
+  if (!props.availabilityBlocked && files?.length) emit('files', files);
 }
 </script>

@@ -124,7 +124,7 @@ export class CreateMatchRequestUseCase {
       }
       refund = decision.refund;
       await this.startMatch(ticketId, input, refund);
-      return { ticketId, remaining: decision.remaining };
+      return { ticketId, ...(decision.remaining === undefined ? {} : { remaining: decision.remaining }) };
     } catch (error) {
       if (refund) await this.refundAttempt(refund);
       if (input.requestId && fingerprint) {
@@ -198,15 +198,17 @@ export class CreateMatchRequestUseCase {
       skipped = plan.skipped;
       // Explicit full remote uses the advertised residence rule above rather
       // than the downstream geographic gate on the offer's office address.
-      scoring = await this.scoreMatchCandidatesUseCase.execute({
-        cvContext: { ...cvContext, location: scopedLocation },
-        cvMarkdown,
-        jobs: plan.jobs,
-        now,
-        ...(criteria.targetRole || criteria.minimumSalary !== undefined
-          ? { preferences: { targetRole: criteria.targetRole, minimumSalary: criteria.minimumSalary } }
-          : {}),
-      });
+      scoring = plan.mode === "new-only" && plan.jobs.length === 0
+        ? { results: [], report: { eligible: 0, sent: 0, evaluated: 0 } }
+        : await this.scoreMatchCandidatesUseCase.execute({
+          cvContext: { ...cvContext, location: scopedLocation },
+          cvMarkdown,
+          jobs: plan.jobs,
+          now,
+          ...(criteria.targetRole || criteria.minimumSalary !== undefined
+            ? { preferences: { targetRole: criteria.targetRole, minimumSalary: criteria.minimumSalary } }
+            : {}),
+        });
     } catch (error) {
       const remaining = await this.refundAttempt(refund);
       await this.matchTicketStore.markFailed(ticketId, "Match processing failed. Please try again.", remaining);
@@ -216,7 +218,7 @@ export class CreateMatchRequestUseCase {
     const { results, report, skillEvidenceByJob } = scoring;
     const { sent, evaluated } = report;
     const remaining = evaluated === 0 ? await this.refundAttempt(refund) : undefined;
-    if (sent > 0 && evaluated === 0) {
+    if ((sent > 0 || scoring.capacityBlocked) && evaluated === 0) {
       await this.matchTicketStore.markFailed(
         ticketId,
         "The scoring provider is unavailable. Please try again.",

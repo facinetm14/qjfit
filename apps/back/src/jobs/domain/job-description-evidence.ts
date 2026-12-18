@@ -1,3 +1,5 @@
+import { hasSpecializedDuty, type RoleFamily } from "./specialized-job-duty.js";
+
 const DUTY_SECTION =
   /^(?:(?:vos |votre |les )?(?:principales? )?(?:missions?|responsabilit[eé]s|activit[eé]s)(?: principales?)?(?: sera| seront)?|(?:key )?(?:duties|responsibilities))\s*(?::|$)/iu;
 const REQUIREMENT_SECTION =
@@ -26,7 +28,7 @@ interface DescriptionEvidence {
   readonly text: string;
 }
 
-export function extractJobDescriptionEvidence(description: string): readonly DescriptionEvidence[] {
+export function extractJobDescriptionEvidence(description: string, specialty?: RoleFamily): readonly DescriptionEvidence[] {
   const evidence: DescriptionEvidence[] = [];
   let section: DescriptionEvidence["kind"] | null = null;
 
@@ -45,7 +47,7 @@ export function extractJobDescriptionEvidence(description: string): readonly Des
 
     if (section === "requirement" || REQUIREMENT.test(clause)) {
       evidence.push({ kind: "requirement", text: clause });
-    } else if (section === "duty" || hasDutyLanguage(clause)) {
+    } else if (section === "duty" || hasDutyLanguage(clause) || (specialty && hasSpecializedDuty(clause, specialty))) {
       evidence.push({ kind: "duty", text: clause });
     }
   }

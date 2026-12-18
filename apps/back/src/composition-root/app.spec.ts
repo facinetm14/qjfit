@@ -329,12 +329,15 @@ describe("createApp", () => {
       expect(next.results).toHaveLength(3);
       expect(next.report).toMatchObject({ rankingRevision: revision, analysisMode: "new-only", alreadyEvaluated: 10 });
       expect(scorer.calls[1]?.jobs.map(({ id }) => id)).toEqual(fixture.slice(10).map(({ id }) => id));
-      expect((await run(3, offers(fixture))).results).toEqual([]);
+      const none = await run(3, offers(fixture));
+      expect(none.results).toEqual([]);
+      expect(none.remaining).toBe(MAX_MATCH_REQUESTS_PER_DAY);
+      expect(scorer.calls).toHaveLength(2);
 
       jobs.splice(0, 1, buildJob({ id: "offer-0", conditionsVersion: "c".repeat(64) }));
       jobs.splice(1, 1, buildJob({ id: "offer-1" }));
       expect((await run(4, offers(fixture))).results).toHaveLength(2);
-      expect(scorer.calls[3]?.jobs.map(({ id }) => id)).toEqual(["offer-0", "offer-1"]);
+      expect(scorer.calls[2]?.jobs.map(({ id }) => id)).toEqual(["offer-0", "offer-1"]);
 
       const changed = await run(5, offers(fixture), "d".repeat(64));
       expect(changed.results).toHaveLength(13);

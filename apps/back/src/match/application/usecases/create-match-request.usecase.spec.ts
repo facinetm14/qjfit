@@ -305,13 +305,18 @@ describe("CreateMatchRequestUseCase", () => {
   });
 
   it.each([
-    { sent: 0, expected: { status: "completed", results: [], remaining: 2 } },
-    { sent: 1, expected: {
+    { sent: 0, capacityBlocked: false, expected: { status: "completed", results: [], remaining: 2 } },
+    { sent: 0, capacityBlocked: true, expected: {
       status: "failed",
       error: "The scoring provider is unavailable. Please try again.",
       remaining: 2,
     } },
-  ])("returns an attempt when no scores are usable and $sent offers were sent", async ({ sent, expected }) => {
+    { sent: 1, capacityBlocked: false, expected: {
+      status: "failed",
+      error: "The scoring provider is unavailable. Please try again.",
+      remaining: 2,
+    } },
+  ])("returns an attempt when no scores are usable and $sent offers were sent (capacity refusal: $capacityBlocked)", async ({ sent, capacityBlocked, expected }) => {
     const tickets = new FakeMatchTicketStore();
     const rateLimiter = new FakeRateLimiter(allowedDecision());
     const useCase = new CreateMatchRequestUseCase(
@@ -320,7 +325,7 @@ describe("CreateMatchRequestUseCase", () => {
       tickets,
       new FakeJobsRepository(),
       new FakeEnsureFreshJobPoolForSignature(),
-      { execute: async () => ({ results: [], report: { eligible: sent, sent, evaluated: 0 } }) },
+      { execute: async () => ({ results: [], report: { eligible: sent, sent, evaluated: 0 }, ...(capacityBlocked ? { capacityBlocked: true as const } : {}) }) },
       new FakeLogger(),
     );
 

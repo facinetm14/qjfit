@@ -7,6 +7,10 @@
       :scanning="panel === 'scanning'"
       :quota="quota"
       :file-error="uploadError"
+      :availability-message="availabilityMessage"
+      :availability-blocked="!canUpload"
+      :availability-checking="availabilityChecking"
+      @refresh-availability="refreshAvailability"
       @files="selectFiles"
     />
 
@@ -23,19 +27,33 @@
     <PreparationPanel
       v-if="page === 'analysis' && selectedFile && panel === 'upload'"
       :filename="selectedFile.name"
+      :cv-revision="cvRevision"
       :loading="isPreviewLoading"
+      :replacing="isReplacingCv"
+      :replacement-error="replacementError"
+      :review-replacement="reviewReplacement"
       :markdown="previewMarkdown"
       :detected-role="detectedRole"
       :hidden-passages="hiddenPassages"
       :error="previewError"
       v-model:criteria="criteria"
       @remove="removeFile"
+      @replace="replaceFile"
       @retry="preparePreview"
       @submit="submit"
       @edit="editPreviewText"
       @hide="hidePreviewPassage"
       @restore="restorePreviewPassage"
-    />
+    >
+      <template #analysis-mode>
+        <label v-if="canChooseNewOnly && previewMarkdown !== null" class="hint">
+          <input type="checkbox" name="newOnly" :checked="requestedNewOnly" :disabled="isPreviewLoading"
+            @change="changeAnalysisMode">
+          Analyser seulement les nouvelles offres
+          <small>Même CV, texte et critères de notation. La date de publication reste indépendante.</small>
+        </label>
+      </template>
+    </PreparationPanel>
 
     <ScanningPanel v-if="page === 'analysis' && panel === 'scanning'" :slow="slowAnalysis" />
     <ResultsPanel
@@ -47,6 +65,12 @@
       :quota="quota"
       :example="false"
     />
+    <p v-if="page === 'analysis' && panel === 'results' && incrementalFallback" class="inside hint" role="status">
+      Analyse complète : le contexte ne correspond plus au classement sauvegardé.
+    </p>
+    <p v-else-if="page === 'analysis' && panel === 'results' && report?.analysisMode === 'new-only'" class="inside hint" role="status">
+      Offres déjà notées et inchangées : {{ report.alreadyEvaluated ?? 0 }}.
+    </p>
     <aside v-if="page === 'analysis' && panel === 'results' && results.length && analysedAt" class="inside">
       <button class="secondary" type="button" @click="saveCurrentRanking">Garder cette analyse sur cet appareil</button>
       <p class="hint">Enregistre les offres et leurs notes pendant 30 jours, sans votre CV ni les justifications.</p>
@@ -83,8 +107,10 @@ import LimitedPanel from './components/LimitedPanel.vue';
 import ErrorPanel from './components/ErrorPanel.vue';
 import { EXAMPLE_RANKING } from './data/example-ranking.js';
 import { useCountdown } from './composables/useCountdown.js';
+import { useScoringAvailability } from './composables/useScoringAvailability.js';
 import { useMatchFlow } from './composables/useMatchFlow.js';
 import { validateCvFile } from './utils/validate-cv-file.js';
+import { evaluatedOfferDigests } from './utils/incremental-match.js';
 import type { SearchCriteria } from './types/search-criteria.js';
 import {
   forgetRanking, projectRankingOffers, readRanking, saveRanking, SAVED_RANKING_KEY, SAVED_RANKING_TTL_MS,
@@ -92,10 +118,11 @@ import {
 import type { SavedRanking } from './utils/saved-ranking.js';
 
 const {
-  panel, selectedFile, isPreviewLoading, previewMarkdown, previewError, hiddenPassages, detectedRole,
-  checksLeft, quotaKnown, resetAt, errorMessage, results, analysedAt, report, attemptReturned, slowAnalysis, canRetry,
+  panel, selectedFile, cvRevision, isPreviewLoading, isReplacingCv, replacementError, reviewReplacement,
+  previewMarkdown, previewError, hiddenPassages, detectedRole,
+  checksLeft, quotaKnown, resetAt, errorMessage, results, analysedAt, report, rankingContext, incrementalFallback, attemptReturned, slowAnalysis, canRetry,
   resumeMatch, retryMatch,
-  selectFile, preparePreview, runCheck, onQuotaReset, reset, editPreviewText, hidePreviewPassage, restorePreviewPassage
+  selectFile, replaceFile, preparePreview, runCheck, onQuotaReset, reset, editPreviewText, hidePreviewPassage, restorePreviewPassage
 } = useMatchFlow();
 
 const main = ref<HTMLElement | null>(null);
@@ -105,8 +132,22 @@ const uploadError = ref<string | null>(null);
 const criteria = ref<SearchCriteria>({});
 const savedRanking = ref<SavedRanking | null>(null);
 const savedRankingMessage = ref<string | null>(null);
+const requestedNewOnly = ref(false);
+const canChooseNewOnly = computed(() => Boolean(savedRanking.value?.deviceKey && savedRanking.value.evaluatedOfferDigests?.length));
+let saveGeneration = 0;
 let savedRankingTimer: ReturnType<typeof setTimeout> | undefined;
+const {
+  availability, canUpload, message: availabilityMessage, checking: availabilityChecking,
+  start: startAvailability, stop: stopAvailability, refresh: refreshAvailability,
+} = useScoringAvailability();
+
+function syncAvailability() {
+  if (page.value === 'accueil') startAvailability();
+  else stopAvailability();
+}
+
 const quota = computed(() => {
+  if (availability.value?.ipQuotaEnabled === false) return 'Sans quota quotidien';
   if (!quotaKnown.value) return '2 essais par jour';
   const suffix = checksLeft.value === 1 ? 'essai disponible' : 'essais disponibles';
   return `${checksLeft.value} ${suffix}`;
@@ -151,6 +192,7 @@ onMounted(() => {
     if (panel.value === 'scanning') navigate('#analyse');
   }
   syncRoute();
+  syncAvailability();
   updatePage();
   if (resetAt.value) startCountdown(resetAt.value);
   window.addEventListener('hashchange', syncRoute);
@@ -158,6 +200,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', refreshSavedRanking);
 });
 onUnmounted(() => {
+  stopAvailability();
   window.removeEventListener('hashchange', syncRoute);
   window.removeEventListener('storage', onSavedStorageChange);
   document.removeEventListener('visibilitychange', refreshSavedRanking);
@@ -165,6 +208,9 @@ onUnmounted(() => {
 });
 
 watch(analysisLink, syncRoute);
+watch(cvRevision, () => { requestedNewOnly.value = false; });
+watch(canChooseNewOnly, active => { if (!active) requestedNewOnly.value = false; });
+watch(page, syncAvailability);
 watch(resetAt, (value) => {
   if (value) startCountdown(value);
   else stopCountdown();
@@ -208,11 +254,34 @@ function onSavedStorageChange(event: StorageEvent) {
   if (event.key === SAVED_RANKING_KEY || event.key === null) refreshSavedRanking();
 }
 
-function saveCurrentRanking() {
+async function saveCurrentRanking() {
+  const operation = ++saveGeneration;
   const storage = rankingStorage();
-  const offers = projectRankingOffers(results.value);
-  const saved = storage && analysedAt.value && offers && offers.length > 0 &&
-    saveRanking(storage, { analysedAt: analysedAt.value, offers });
+  const date = analysedAt.value;
+  const currentResults = results.value;
+  const offers = projectRankingOffers(currentResults);
+  const completed = rankingContext.value;
+  const previous = storage ? readRanking(storage) : null;
+  let metadata = {};
+  if (
+    globalThis.crypto?.subtle && completed && (!completed.reusedDeviceKey || previous?.deviceKey === completed.context.deviceKey)
+  ) {
+    const { contextDigest, deviceKey } = completed.context;
+    const old = report.value?.analysisMode === 'new-only' && previous?.contextDigest === contextDigest &&
+      previous.deviceKey === deviceKey ? previous.evaluatedOfferDigests : undefined;
+    const versions = await evaluatedOfferDigests(crypto.subtle, currentResults, old).catch(() => undefined);
+    if (versions?.length) metadata = { contextDigest, deviceKey, evaluatedOfferDigests: versions };
+  }
+  // An erasure, expiry or another tab save while hashing may invalidate this save.
+  if (operation !== saveGeneration || date !== analysedAt.value || currentResults !== results.value) return;
+  const stillCurrent = storage ? readRanking(storage) : null;
+  if (JSON.stringify(previous) !== JSON.stringify(stillCurrent)) {
+    savedRankingMessage.value = 'Le suivi de cet appareil a changé. Sauvegardez de nouveau si vous le souhaitez.';
+    refreshSavedRanking();
+    return;
+  }
+  const saved = storage && date && offers && offers.length > 0 &&
+    saveRanking(storage, { analysedAt: date, offers, ...metadata });
   savedRankingMessage.value = saved
     ? 'Classement sauvegardé sur cet appareil.'
     : 'Ce classement n’a pas pu être sauvegardé sur cet appareil.';
@@ -220,6 +289,8 @@ function saveCurrentRanking() {
 }
 
 function removeSavedRanking() {
+  saveGeneration += 1;
+  requestedNewOnly.value = false;
   const storage = rankingStorage();
   const removed = storage && forgetRanking(storage);
   savedRankingMessage.value = removed
@@ -229,14 +300,20 @@ function removeSavedRanking() {
 }
 
 function selectFiles(files: FileList) {
+  if (!canUpload.value) return;
   if (panel.value === 'scanning') return;
-  const file = files[0];
-  if (files.length !== 1 || !file || !validateCvFile(file).valid) {
+  const file = files.length === 1 ? files[0] : undefined;
+  if (selectedFile.value && panel.value === 'upload') {
+    uploadError.value = null;
+    navigate('#preparer');
+    void replaceFile(file ?? null);
+    return;
+  }
+  if (!file || !validateCvFile(file).valid) {
     uploadError.value = 'Choisissez un seul fichier PDF ou DOCX de 5 Mo maximum.';
     return;
   }
   uploadError.value = null;
-  criteria.value = {};
   reset();
   selectFile(file);
   navigate('#preparer');
@@ -245,12 +322,26 @@ function selectFiles(files: FileList) {
 
 function removeFile() {
   reset();
-  criteria.value = {};
   navigate('#accueil');
 }
 
-function submit(searchCriteria: SearchCriteria) {
-  void runCheck(searchCriteria);
-  criteria.value = {};
+function changeAnalysisMode(event: Event) {
+  requestedNewOnly.value = (event.currentTarget as HTMLInputElement).checked;
+}
+
+async function submit(searchCriteria: SearchCriteria) {
+  if (isPreviewLoading.value) return;
+  const rev = cvRevision.value;
+  await runCheck(searchCriteria, {
+    requestedNewOnly: requestedNewOnly.value,
+    readSaved: () => {
+      const storage = rankingStorage();
+      return storage ? readRanking(storage) : null;
+    },
+  });
+  if (cvRevision.value === rev && !selectedFile.value) {
+    requestedNewOnly.value = false;
+    criteria.value = {};
+  }
 }
 </script>

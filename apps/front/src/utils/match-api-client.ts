@@ -19,12 +19,14 @@ export type FetchCvPreviewResult =
 
 const PREVIEW_ERROR_MESSAGE = 'Unable to preview your CV text. Please try again.';
 
-export async function fetchCvPreview(file: File): Promise<FetchCvPreviewResult> {
+export async function fetchCvPreview(file: File, signal?: AbortSignal): Promise<FetchCvPreviewResult> {
   const formData = new FormData();
   formData.append('cv', file);
 
   try {
-    const response = await fetch('/api/match/preview', { method: 'POST', body: formData });
+    const response = await fetch('/api/match/preview', {
+      method: 'POST', body: formData, ...(signal ? { signal } : {})
+    });
     if (!response.ok) {
       const body = (await response.json().catch(() => ({}))) as { error?: string };
       return { kind: 'error', message: body.error ?? PREVIEW_ERROR_MESSAGE };

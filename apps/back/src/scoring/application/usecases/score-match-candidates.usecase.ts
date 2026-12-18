@@ -4,8 +4,10 @@ import { buildJobDescriptionContext } from "../../domain/job-description-context
 import { assessExperience, OFFER_LEVEL_UNSPECIFIED } from "../../domain/assess-role-experience.js";
 import { evaluateCvRoleExperience } from "@cv/domain/extract-role-experience.js";
 import { explicitJobMinimumExperienceMonths } from "@jobs/domain/job-minimum-experience.js";
-import { inject, injectable } from "inversify";
-import type { ScoringPreferences, ScoringProviderPort } from "../ports/scoring-provider.port.js";
+import { randomUUID } from "node:crypto";
+import { inject, injectable, optional } from "inversify";
+import { ScoringProviderOverloadedError, type ScoringPreferences, type ScoringProviderPort } from "../ports/scoring-provider.port.js";
+import type { ScoringCapacityPort } from "../ports/scoring-availability.port.js";
 import type { EmbeddingProviderPort } from "../ports/embedding-provider.port.js";
 import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
@@ -38,9 +40,11 @@ export interface ScoreMatchCandidatesOptions {
   readonly decayDays: number;
   readonly roleSimilarityThreshold: number;
   readonly batchSize: number;
+  readonly enforceCapacity?: boolean;
 }
 
 export interface ScoreMatchCandidatesOutput extends MatchScoringResult {
+  readonly capacityBlocked?: true;
   readonly skillEvidenceByJob?: ReadonlyMap<string, readonly SkillEvidence[]>;
 }
 
@@ -59,6 +63,8 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
     private readonly logger: LoggerPort,
     @inject(PORT_TYPES.ScoreMatchCandidatesOptions)
     private readonly options: ScoreMatchCandidatesOptions,
+    @inject(PORT_TYPES.ScoringCapacity) @optional()
+    private readonly capacity?: ScoringCapacityPort,
   ) {}
 
   async execute(input: ScoreMatchCandidatesInput): Promise<ScoreMatchCandidatesOutput> {
@@ -78,12 +84,38 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
     const providerPreferences: ScoringPreferences | undefined = hasExperienceEvidence
       ? { ...input.preferences, targetRole: target ?? undefined, documentedExperience: experience }
       : input.preferences;
+    const capacity = this.options.enforceCapacity ? this.capacity : undefined;
+    let capacityBlocked = false;
+    let sent = 0;
     const entries = await mapWithConcurrency(
       batches,
       MAX_CONCURRENT_SCORING_CALLS,
-      (batch) => providerPreferences
-        ? this.scoringProvider.scoreBatch(input.cvMarkdown, batch, providerPreferences)
-        : this.scoringProvider.scoreBatch(input.cvMarkdown, batch),
+      async (batch): Promise<{ readonly scores: readonly unknown[]; readonly probeId?: string }> => {
+        let probeId: string | undefined;
+        if (this.options.enforceCapacity) {
+          const admission = await capacity?.acquire({ requestId: randomUUID(), hasOffers: true }).catch(() => undefined);
+          if (!admission?.allowed) {
+            capacityBlocked = true;
+            return { scores: [] };
+          }
+          probeId = admission.probeId;
+        }
+        sent += batch.length;
+        try {
+          const scores = await (providerPreferences
+            ? this.scoringProvider.scoreBatch(input.cvMarkdown, batch, providerPreferences)
+            : this.scoringProvider.scoreBatch(input.cvMarkdown, batch));
+          return { scores, ...(probeId ? { probeId } : {}) };
+        } catch (error) {
+          if (capacity && error instanceof ScoringProviderOverloadedError) {
+            await (probeId ? capacity.overload(error.retryAfter, probeId)
+              : capacity.overload(error.retryAfter)).catch(() => false);
+          } else if (capacity && probeId) {
+            await capacity.finishProbe(probeId, 0).catch(() => false);
+          }
+          throw error;
+        }
+      },
     );
 
     const scoredJobs = new Map<string, ScoredJob>();
@@ -100,7 +132,8 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
       }
 
       const jobsById = new Map(entry.item.map((job) => [job.id, job]));
-      for (const rawResult of entry.result.value) {
+      const accepted = new Map<string, NonNullable<ReturnType<typeof parseScoreResult>>>();
+      for (const rawResult of entry.result.value.scores) {
         const scoreResult = parseScoreResult(rawResult);
         if (!scoreResult) {
           this.logger.error(
@@ -119,8 +152,16 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
           continue;
         }
 
-        if (scoredJobs.has(job.id)) continue;
+        if (!scoredJobs.has(job.id) && !accepted.has(job.id)) accepted.set(job.id, scoreResult);
+      }
 
+      if (capacity && entry.result.value.probeId) {
+        const acceptedProbe = await capacity.finishProbe(entry.result.value.probeId, accepted.size).catch(() => false);
+        if (!acceptedProbe) continue;
+      }
+
+      for (const [jobId, scoreResult] of accepted) {
+        const job = jobsById.get(jobId)!;
         const skillEvidence = scoreResult.skillEvidence?.filter((evidence) =>
           hasVerifiedSkillMention(input.cvMarkdown, evidence),
         );
@@ -197,7 +238,8 @@ export class ScoreMatchCandidatesUseCase implements ScoreMatchCandidatesPort {
         seniorityFit: redact(result.seniorityFit),
         redFlags: redactList(result.redFlags),
       })),
-      report: { eligible: relevant.length, sent: candidates.length, evaluated: scoredJobs.size },
+      report: { eligible: relevant.length, sent, evaluated: scoredJobs.size },
+      ...(capacityBlocked ? { capacityBlocked: true as const } : {}),
       ...(skillEvidenceByJob.size ? { skillEvidenceByJob } : {}),
     };
   }

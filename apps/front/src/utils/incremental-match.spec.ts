@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluatedOfferDigests, incrementalSubmission, makeRankingContext } from './incremental-match.js';
+import { confirmRankingContext, evaluatedOfferDigests, incrementalSubmission, makeRankingContext } from './incremental-match.js';
 import { forgetRanking, readRanking, saveRanking, SAVED_RANKING_TTL_MS } from './saved-ranking.js';
 
 const criteria = { targetRole: 'Backend', minimumSalary: 45000, remotePolicy: 'Full' } as const;
@@ -34,6 +34,14 @@ describe('incremental ranking context', () => {
       await makeRankingContext(crypto, file, markdown, criteria, revision, 'd'.repeat(64)),
     ]) expect(changed?.contextDigest).not.toEqual(baseline?.contextDigest);
     expect(await makeRankingContext(crypto, file, markdown, {}, revision, key)).toBeNull();
+  });
+
+  it('binds a full result to the backend revision that actually ran after a deploy race', async () => {
+    const initial = (await makeRankingContext(crypto, file, markdown, criteria, revision, key))!;
+    const currentRevision = 'c'.repeat(64);
+    const current = await makeRankingContext(crypto, file, markdown, criteria, currentRevision, key);
+    expect(await confirmRankingContext(crypto.subtle, initial, currentRevision)).toEqual(current);
+    expect(await confirmRankingContext(crypto.subtle, initial, undefined)).toBeUndefined();
   });
 
   it('keeps 13 successful exact versions only after opt-in and loses them after erasure or expiry', async () => {

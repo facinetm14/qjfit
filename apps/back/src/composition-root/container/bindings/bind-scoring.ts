@@ -1,5 +1,5 @@
 import type { Container } from "inversify";
-import type { AppConfig } from "../../config.js";
+import { scoringCapacityIsEnforced, type AppConfig } from "../../config.js";
 import {
   OpenRouterScoringProviderAdapter,
   type OpenRouterScoringProviderAdapterOptions,
@@ -18,6 +18,7 @@ export function bindScoring(container: Container, config: AppConfig): void {
       decayDays: config.SCORING_DECAY_DAYS,
       roleSimilarityThreshold: config.ROLE_SIMILARITY_THRESHOLD,
       batchSize: config.SCORING_BATCH_SIZE,
+      enforceCapacity: scoringCapacityIsEnforced(config),
     });
 
   container
@@ -27,7 +28,7 @@ export function bindScoring(container: Container, config: AppConfig): void {
     .toConstantValue({
       apiKey: config.OPENROUTER_API_KEY,
       model: config.OPENROUTER_MODEL,
-      baseUrl: config.OPENROUTER_BASE_URL,
+      baseUrl: config.OPENROUTER_BASE_URL.replace(/\/+$/, ""),
     });
 
   container

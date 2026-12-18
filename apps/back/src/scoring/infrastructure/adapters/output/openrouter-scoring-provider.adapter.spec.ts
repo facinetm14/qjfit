@@ -1,6 +1,7 @@
 import { Container } from "inversify";
 import { TYPES } from "@composition-root/container/types.js";
 import { OpenRouterScoringProviderAdapter } from "./openrouter-scoring-provider.adapter.js";
+import { ScoringProviderOverloadedError } from "../../../application/ports/scoring-provider.port.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 
 function job(id: string, overrides: Partial<Job> = {}): Job {
@@ -62,6 +63,21 @@ const scoreResultPayload = [
 ];
 
 describe("OpenRouterScoringProviderAdapter", () => {
+  it.each(["headers", "body"])("aborts stalled %s before the recovery probe lease can expire", async (phase) => {
+    jest.useFakeTimers();
+    try {
+      const stalled = new Promise<never>(() => {});
+      const fetcher = jest.fn(async (_url: string, _init: RequestInit) =>
+        phase === "headers" ? stalled : { ok: true, status: 200, json: () => stalled });
+      const score = buildAdapter(fetcher).scoreBatch("Fictional CV", [job("job-1")]);
+      let outcome: unknown;
+      void score.catch((error: unknown) => { outcome = error; });
+      await jest.advanceTimersByTimeAsync(100_000);
+      expect(outcome).toEqual(new Error("OpenRouter scoring request timed out"));
+      expect(fetcher.mock.calls[0]?.[1].signal?.aborted).toBe(true);
+    } finally { jest.useRealTimers(); }
+  });
+
   it("sends the CV once and every job in the batch in a single request", async () => {
     const fetcher = jest.fn().mockResolvedValue(
       chatCompletionResponse(JSON.stringify(scoreResultPayload)),
@@ -218,5 +234,17 @@ describe("OpenRouterScoringProviderAdapter", () => {
       { generationId: "chatcmpl-123", model: "openai/gpt-4", costCredits: 0.0012 },
       "OpenRouter scoring usage",
     );
+  });
+});
+
+describe("OpenRouter overload signals", () => {
+  it.each([[429, "90"], [503, null]] as const)("preserves status %i and Retry-After without reading the raw body", async (status, retryAfter) => {
+    const json = jest.fn(async () => { throw new Error("never read response body"); });
+    const headers = new Headers(retryAfter === null ? {} : { "Retry-After": retryAfter });
+    const fetcher = jest.fn(async () => ({ ok: false, status, headers, json }));
+    const request = buildAdapter(fetcher).scoreBatch("CV fictif", [job("job-1")]);
+    await expect(request).rejects.toBeInstanceOf(ScoringProviderOverloadedError);
+    await expect(request).rejects.toMatchObject({ status, retryAfter });
+    expect(json).not.toHaveBeenCalled();
   });
 });

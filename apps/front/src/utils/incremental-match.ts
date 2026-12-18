@@ -17,6 +17,8 @@ export interface RankingContext {
   readonly rankingRevision: string;
   readonly contextDigest: string;
   readonly deviceKey: string;
+  /** Ephemeral HMAC for rebinding if the API reports a different effective revision. */
+  readonly payloadTag: string;
 }
 
 export async function makeRankingContext(
@@ -36,14 +38,35 @@ export async function makeRankingContext(
       : crypto.getRandomValues(new Uint8Array(32));
     const key = await crypto.subtle.importKey('raw', bytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
     const fileTag = hex(await crypto.subtle.sign('HMAC', key, await file.arrayBuffer()));
-    const contextDigest = hex(await crypto.subtle.sign('HMAC', key, encode([
-      'qjfit-incremental-v1', fileTag, exactMarkdown, role,
+    const payloadTag = hex(await crypto.subtle.sign('HMAC', key, encode([
+      'qjfit-incremental-payload-v2', fileTag, exactMarkdown, role,
       typeof criteria.minimumSalary === 'number' ? [criteria.minimumSalary, 'EUR_GROSS_ANNUAL_FIXED'] : null,
-      criteria.remotePolicy ?? null, rankingRevision,
+      criteria.remotePolicy ?? null,
     ])));
-    return { rankingRevision, contextDigest, deviceKey: hex(bytes) };
+    const contextDigest = await signRevision(crypto.subtle, key, payloadTag, rankingRevision);
+    return { rankingRevision, contextDigest, deviceKey: hex(bytes), payloadTag };
   } catch {
     return null;
+  }
+}
+
+async function signRevision(subtle: SubtleCrypto, key: CryptoKey, payloadTag: string, revision: string): Promise<string> {
+  return hex(await subtle.sign('HMAC', key, encode(['qjfit-incremental-context-v2', payloadTag, revision])));
+}
+
+export async function confirmRankingContext(
+  subtle: SubtleCrypto,
+  context: RankingContext,
+  actualRevision: string | undefined,
+): Promise<RankingContext | undefined> {
+  if (!actualRevision || !digest.test(actualRevision)) return undefined;
+  if (actualRevision === context.rankingRevision) return context;
+  try {
+    const bytes = Uint8Array.from(context.deviceKey.match(/../g) ?? [], pair => Number.parseInt(pair, 16));
+    const key = await subtle.importKey('raw', bytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    return { ...context, rankingRevision: actualRevision, contextDigest: await signRevision(subtle, key, context.payloadTag, actualRevision) };
+  } catch {
+    return undefined;
   }
 }
 
