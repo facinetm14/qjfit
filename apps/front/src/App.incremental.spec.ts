@@ -11,11 +11,12 @@ import App from './App.vue';
 import { useMatchFlow } from './composables/useMatchFlow.js';
 import * as matchApi from './utils/match-api-client.js';
 import { evaluatedOfferDigests, makeRankingContext } from './utils/incremental-match.js';
-import { readRanking, saveRanking } from './utils/saved-ranking.js';
+import { forgetRanking, readRanking, saveRanking } from './utils/saved-ranking.js';
 import type { ApiScoredJob } from './types/match-api.js';
 import { renderer, TestNode } from '../test/vue-client-renderer.js';
 
-it('opts into 10→3 new versions, saves 13 only upon action, and falls back on a context change', async () => {
+it.each(['ordinary', 'overwritten in another tab', 'erased in another tab'] as const)(
+  'handles a 10+3 analysis with the saved snapshot %s', async (scenario) => {
   const flow = useMatchFlow();
   const location = { hash: '#preparer' };
   const events = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
@@ -56,11 +57,16 @@ it('opts into 10→3 new versions, saves 13 only upon action, and falls back on 
     },
     score: 80, rankingScore: 80, summary: 'Fictif', missingSkills: [], matchReasons: [], redFlags: [], seniorityFit: 'good',
   }));
+  let releaseFirst!: () => void;
+  const firstTicket = new Promise<void>(resolve => { releaseFirst = resolve; });
   vi.spyOn(matchApi, 'fetchMatchTicket')
-    .mockResolvedValueOnce({ kind: 'ok', ticket: {
+    .mockImplementationOnce(async () => {
+      if (scenario !== 'ordinary') await firstTicket;
+      return { kind: 'ok', ticket: {
       id: 'ticket', createdAt: threeAnalysedAt, status: 'completed', results: fresh,
-      report: { eligible: 3, sent: 3, evaluated: 3, rankingRevision: revision, analysisMode: 'new-only', alreadyEvaluated: 10 },
-    } })
+        report: { eligible: 3, sent: 3, evaluated: 3, rankingRevision: revision, analysisMode: 'new-only', alreadyEvaluated: 10 },
+      } };
+    })
     .mockResolvedValue({ kind: 'ok', ticket: {
       id: 'ticket', createdAt: fullAnalysedAt, status: 'completed', results: fresh,
       report: { eligible: 3, sent: 3, evaluated: 3, rankingRevision: revision, analysisMode: 'full', alreadyEvaluated: 0 },
@@ -90,6 +96,28 @@ it('opts into 10→3 new versions, saves 13 only upon action, and falls back on 
   try {
     await checkNew(root);
     form(root).fire('onSubmit');
+    if (scenario !== 'ordinary') {
+      await vi.waitFor(() => expect(submitted).toHaveBeenCalledTimes(1));
+      if (scenario === 'overwritten in another tab') {
+        expect(saveRanking(storage, {
+          analysedAt: threeAnalysedAt, offers: [], deviceKey: key, contextDigest: initialContext.contextDigest,
+          evaluatedOfferDigests: initialDigests.slice(0, 2),
+        })).toBe(true);
+      } else {
+        expect(forgetRanking(storage)).toBe(true);
+      }
+      const fromOtherTab = readRanking(storage);
+      releaseFirst();
+      await vi.waitFor(() => expect(flow.panel.value).toBe('results'));
+      root.find(node => node.tag === 'button' && node.text === 'Garder cette analyse sur cet appareil')!.fire('onClick');
+      await vi.waitFor(() => {
+        expect(root.find(node => node.props.role === 'status' &&
+          (/Relancez une analyse complète|Classement sauvegardé sur cet appareil/u).test(node.text))).toBeDefined();
+      });
+      expect(readRanking(storage)).toEqual(fromOtherTab);
+      expect(root.find(node => node.props.role === 'status' && node.text.includes('Relancez une analyse complète'))).toBeDefined();
+      return;
+    }
     await vi.waitFor(() => expect(flow.panel.value).toBe('results'));
     expect(submitted.mock.calls[0]?.[3]).toEqual({ expectedRevision: revision, evaluatedOfferDigests: initialDigests });
     expect(flow.results.value.map(job => job.id)).toEqual(fresh.map(job => job.job.id));

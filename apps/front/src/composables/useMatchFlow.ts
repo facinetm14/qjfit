@@ -13,7 +13,7 @@ import type { MatchReceipt } from '../utils/match-receipt.js';
 
 import { confirmRankingContext, incrementalSubmission, makeRankingContext } from '../utils/incremental-match.js';
 import type { IncrementalSubmission, RankingContext } from '../utils/incremental-match.js';
-import type { SavedRanking } from '../utils/saved-ranking.js';
+import { rankingSnapshotIdentity, type SavedRanking } from '../utils/saved-ranking.js';
 
 interface RankingOptions {
   readonly requestedNewOnly: boolean;
@@ -23,6 +23,7 @@ interface RankingOptions {
 interface AnalysisRankingContext {
   readonly context: RankingContext;
   readonly reusedDeviceKey: boolean;
+  readonly sourceSnapshot: string | null;
 }
 
 interface MatchDraft {
@@ -286,7 +287,7 @@ export function createMatchFlow() {
           results.value = toMatchedJobs(ticket, now);
           analysedAt.value = ticket.createdAt;
           report.value = ticket.report;
-          rankingContext.value = initial && confirmed ? { context: confirmed, reusedDeviceKey: initial.reusedDeviceKey } : undefined;
+          rankingContext.value = initial && confirmed ? { ...initial, context: confirmed } : undefined;
           incrementalFallback.value = draft?.requestedNewOnly === true && ticket.report?.analysisMode !== 'new-only';
           panel.value = 'results';
         }
@@ -381,8 +382,11 @@ export function createMatchFlow() {
             selectedFile.value !== file || previewMarkdown.value !== cv || isReplacingCv.value) return;
         const currentSaved = rankingOptions.readSaved();
         if (context && (!saved?.deviceKey || saved.deviceKey === currentSaved?.deviceKey)) {
-          ranking = { context, reusedDeviceKey: Boolean(saved?.deviceKey) };
           incremental = incrementalSubmission(rankingOptions.requestedNewOnly, currentSaved, context);
+          ranking = {
+            context, reusedDeviceKey: Boolean(saved?.deviceKey),
+            sourceSnapshot: incremental ? rankingSnapshotIdentity(currentSaved) : null,
+          };
         }
       } finally {
         if (preparing === submissionPreparation) isPreparingSubmission.value = false;

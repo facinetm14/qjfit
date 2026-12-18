@@ -113,7 +113,7 @@ import { validateCvFile } from './utils/validate-cv-file.js';
 import { evaluatedOfferDigests } from './utils/incremental-match.js';
 import type { SearchCriteria } from './types/search-criteria.js';
 import {
-  forgetRanking, projectRankingOffers, readRanking, saveRanking, SAVED_RANKING_KEY, SAVED_RANKING_TTL_MS,
+  forgetRanking, projectRankingOffers, rankingSnapshotIdentity, readRanking, saveRanking, SAVED_RANKING_KEY, SAVED_RANKING_TTL_MS,
 } from './utils/saved-ranking.js';
 import type { SavedRanking } from './utils/saved-ranking.js';
 
@@ -262,6 +262,13 @@ async function saveCurrentRanking() {
   const offers = projectRankingOffers(currentResults);
   const completed = rankingContext.value;
   const previous = storage ? readRanking(storage) : null;
+  const snapshotIdentity = rankingSnapshotIdentity(previous);
+  if (report.value?.analysisMode === 'new-only' &&
+      (!completed?.sourceSnapshot || snapshotIdentity !== completed.sourceSnapshot)) {
+    savedRankingMessage.value = 'Le suivi sauvegardé a changé ou a été effacé. Relancez une analyse complète pour sauvegarder un nouveau classement.';
+    refreshSavedRanking();
+    return;
+  }
   let metadata = {};
   if (
     globalThis.crypto?.subtle && completed && (!completed.reusedDeviceKey || previous?.deviceKey === completed.context.deviceKey)
@@ -275,7 +282,7 @@ async function saveCurrentRanking() {
   // An erasure, expiry or another tab save while hashing may invalidate this save.
   if (operation !== saveGeneration || date !== analysedAt.value || currentResults !== results.value) return;
   const stillCurrent = storage ? readRanking(storage) : null;
-  if (JSON.stringify(previous) !== JSON.stringify(stillCurrent)) {
+  if (snapshotIdentity !== rankingSnapshotIdentity(stillCurrent)) {
     savedRankingMessage.value = 'Le suivi de cet appareil a changé. Sauvegardez de nouveau si vous le souhaitez.';
     refreshSavedRanking();
     return;

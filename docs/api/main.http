@@ -88,6 +88,10 @@ GET {{baseUrl}}/api/match/ranking-context
 # eligibility before exclusions; remaining offers go through ordinary scoring.
 # Completed report: rankingRevision, analysisMode ("new-only" / "full"), alreadyEvaluated.
 # Bump the ranking contract version in bootstrap when scoring or CV rules change.
+# The browser requires a secure context with crypto.randomUUID for the existing idempotency
+# key. If SubtleCrypto is unavailable, the ranking can still run in full without reuse.
+# The incremented ledger can be saved only if the exact source snapshot is still active.
+# A concurrent write, erasure or reload without that in-memory identity requires a full run.
 POST {{baseUrl}}/api/match
 Content-Type: application/json
 

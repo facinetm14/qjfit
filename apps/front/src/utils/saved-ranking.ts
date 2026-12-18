@@ -162,6 +162,14 @@ export function readRanking(storage: StorageAccess, now = Date.now()): SavedRank
   return null;
 }
 
+/**
+ * Compare snapshots across tabs without treating a matching CV/context as
+ * evidence of the same ledger. Used in memory only, never on the wire.
+ */
+export function rankingSnapshotIdentity(snapshot: SavedRanking | null): string | null {
+  return snapshot === null ? null : JSON.stringify(snapshot);
+}
+
 /** App boundary: only public offer facts and the order used by the live ranking. */
 export function projectRankingOffers(jobs: readonly MatchedJob[]): SavedRankingOffer[] | null {
   const output: SavedRankingOffer[] = [];
