@@ -24,7 +24,7 @@
       <details v-if="markdown !== null">
         <summary>Voir le texte qui sera envoyé</summary>
         <CvTextPreview
-          :key="cvRevision"
+          :key="cvRevision ?? 0"
           :markdown="markdown"
           :hidden-passages="hiddenPassages"
           @edit="$emit('edit', $event)"
