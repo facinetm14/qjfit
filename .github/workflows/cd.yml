@@ -147,3 +147,25 @@ jobs:
             -H 'Content-Type: application/json' --data "{\"ids\":[\"$probe\"]}" \
             "$PUBLIC_URL/api/jobs/availability" |
             jq -e --arg id "$probe" '.offers == [{id: $id, status: "unverified"}]' >/dev/null
+
+  release-notes:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Prepare the GitHub release draft for this tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          # List drafts as well as published releases. Do not treat API failures as absence.
+          existing="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -r --arg tag "$RELEASE_TAG" 'any(.[][]; .tag_name == $tag)')"
+          if [ "$existing" = true ]; then
+            echo "Release already exists; preserving it."
+            exit 0
+          fi
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --draft
