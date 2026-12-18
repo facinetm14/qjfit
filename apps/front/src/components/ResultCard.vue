@@ -9,7 +9,11 @@
     </summary>
     <div class="explain">
       <div class="meta">
-        {{ sourceLabel(job.source) }} · {{ listingDate }}
+        {{ sourceLabel(job.source) }} ·
+        <template v-if="publicationDate">
+          Publiée le <time :datetime="job.publishedAt">{{ publicationDate }}</time>
+        </template>
+        <template v-else>Collectée {{ relativeTime.format(-job.daysAgo, 'day') }}</template>
       </div>
       <p>{{ job.summary }}</p>
       <template v-if="job.reasons.length">
@@ -47,11 +51,11 @@ const props = defineProps<Props>();
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'Europe/Paris' });
 const relativeTime = new Intl.RelativeTimeFormat('fr-FR', { numeric: 'auto' });
 
-const listingDate = computed(() => {
+const publicationDate = computed(() => {
   const date = props.job.publishedAt ? new Date(props.job.publishedAt) : null;
   return date && Number.isFinite(date.getTime())
     ? dateFormat.format(date)
-    : `Collectée ${relativeTime.format(-props.job.daysAgo, 'day')}`;
+    : null;
 });
 
 const offerUrl = computed(() => {

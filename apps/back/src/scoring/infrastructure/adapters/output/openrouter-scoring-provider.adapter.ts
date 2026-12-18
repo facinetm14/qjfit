@@ -1,7 +1,7 @@
 import { inject, injectable } from "inversify";
 import type { Logger } from "pino";
 import { z } from "zod";
-import type { ScoringProviderPort } from "../../../application/ports/scoring-provider.port.js";
+import type { ScoringPreferences, ScoringProviderPort } from "../../../application/ports/scoring-provider.port.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import { TYPES } from "@composition-root/container/types.js";
 
@@ -52,6 +52,7 @@ Respond with ONLY a JSON array, no prose, no markdown code fence, one object per
 
 Rules:
 - "score" is an integer 0-100.
+- Write the summary, match reasons, missing skills and red flags in French.
 - "jobId" must exactly match the id given for that job.
 - Include every job from the batch, in any order.
 - "seniorityFit" is one of: "under-qualified", "good", "over-qualified", "unknown".
@@ -81,15 +82,21 @@ function truncateDescription(description: string): string {
     : description;
 }
 
-function buildUserMessage(cvMarkdown: string, jobs: readonly Job[]): string {
+function buildUserMessage(cvMarkdown: string, jobs: readonly Job[], preferences?: ScoringPreferences): string {
   const jobsBlock = jobs
     .map(
       (job) =>
-        `- id: ${job.id}\n  title: ${job.title}\n  company: ${job.company}\n  location: ${job.location}\n  contractType: ${job.contractType}\n  description: ${truncateDescription(job.description)}`,
+        `- id: ${job.id}\n  title: ${job.title}\n  company: ${job.company}\n  location: ${job.location}\n  contractType: ${job.contractType}\n  fixed annual salary (EUR): ${job.salaryMin ?? "unknown"} to ${job.salaryMax ?? "unknown"}\n  description: ${truncateDescription(job.description)}`,
     )
     .join("\n");
 
-  return `CV:\n${cvMarkdown}\n\nJob batch:\n${jobsBlock}`;
+  const filters = [];
+  if (preferences?.targetRole) filters.push(`Visitor’s target role: ${JSON.stringify(preferences.targetRole)}. Evaluate how central that role is to the duties.`);
+  if (preferences?.minimumSalary !== undefined) {
+    filters.push(`Visitor’s minimum gross annual fixed salary: EUR ${preferences.minimumSalary}. Override the CV’s salary preference and exclude bonuses and variable pay.`);
+  }
+  const context = filters.length ? `${filters.join("\n")}\n\n` : "";
+  return `${context}CV:\n${cvMarkdown}\n\nJob batch:\n${jobsBlock}`;
 }
 
 function extractJsonArray(content: string): unknown {
@@ -118,7 +125,7 @@ export class OpenRouterScoringProviderAdapter implements ScoringProviderPort {
     @inject(TYPES.Logger) private readonly logger: Pick<Logger, "info">,
   ) {}
 
-  async scoreBatch(cvMarkdown: string, jobs: readonly Job[]): Promise<readonly unknown[]> {
+  async scoreBatch(cvMarkdown: string, jobs: readonly Job[], preferences?: ScoringPreferences): Promise<readonly unknown[]> {
     const fetcher = this.options.fetcher ?? fetch;
 
     const response = await fetcher(`${this.options.baseUrl}/chat/completions`, {
@@ -134,7 +141,7 @@ export class OpenRouterScoringProviderAdapter implements ScoringProviderPort {
         } : {}),
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: buildUserMessage(cvMarkdown, jobs) },
+          { role: "user", content: buildUserMessage(cvMarkdown, jobs, preferences) },
         ],
       }),
     });

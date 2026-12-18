@@ -15,11 +15,13 @@
       :filename="selectedFile.name"
       :loading="isPreviewLoading"
       :markdown="previewMarkdown"
+      :detected-role="detectedRole"
       :hidden-passages="hiddenPassages"
       :error="previewError"
+      v-model:criteria="criteria"
       @remove="removeFile"
       @retry="preparePreview"
-      @submit="runCheck"
+      @submit="submit"
       @edit="editPreviewText"
       @hide="hidePreviewPassage"
       @restore="restorePreviewPassage"
@@ -65,9 +67,10 @@ import { EXAMPLE_RANKING } from './data/example-ranking.js';
 import { useCountdown } from './composables/useCountdown.js';
 import { useMatchFlow } from './composables/useMatchFlow.js';
 import { validateCvFile } from './utils/validate-cv-file.js';
+import type { SearchCriteria } from './types/search-criteria.js';
 
 const {
-  panel, selectedFile, isPreviewLoading, previewMarkdown, previewError, hiddenPassages,
+  panel, selectedFile, isPreviewLoading, previewMarkdown, previewError, hiddenPassages, detectedRole,
   checksLeft, quotaKnown, resetAt, errorMessage, results, report, attemptReturned,
   selectFile, preparePreview, runCheck, onQuotaReset, reset, editPreviewText, hidePreviewPassage, restorePreviewPassage
 } = useMatchFlow();
@@ -76,6 +79,7 @@ const main = ref<HTMLElement | null>(null);
 const route = ref(typeof window === 'undefined' ? '' : window.location.hash);
 const exampleVisited = ref(route.value === '#exemple');
 const uploadError = ref<string | null>(null);
+const criteria = ref<SearchCriteria>({});
 const quota = computed(() => {
   if (!quotaKnown.value) return '2 essais par jour';
   const suffix = checksLeft.value === 1 ? 'essai disponible' : 'essais disponibles';
@@ -149,6 +153,7 @@ function selectFiles(files: FileList) {
     return;
   }
   uploadError.value = null;
+  criteria.value = {};
   reset();
   selectFile(file);
   navigate('#preparer');
@@ -157,6 +162,12 @@ function selectFiles(files: FileList) {
 
 function removeFile() {
   reset();
+  criteria.value = {};
   navigate('#accueil');
+}
+
+function submit(searchCriteria: SearchCriteria) {
+  void runCheck(searchCriteria);
+  criteria.value = {};
 }
 </script>

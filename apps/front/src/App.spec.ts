@@ -83,6 +83,20 @@ describe('match outcomes shown to the visitor', () => {
     expect(html).toMatch(/87<small>\/100<\/small>.*Offre 1.*91<small>\/100<\/small>.*Offre 0/s);
   });
 
+  it('renders the real publication date and labels collection dates for older offers', async () => {
+    const [first, second] = evaluatedOffers(2);
+    const publishedAt = '2026-07-20T23:30:00.000Z';
+    const html = await renderMatch({
+      id: ticketId,
+      status: 'completed',
+      createdAt,
+      results: [{ ...first!, job: { ...first!.job, publishedAt } }, second!]
+    });
+
+    expect(html).toContain(`<time datetime="${publishedAt}">21 juillet 2026</time>`);
+    expect(html).toContain('Collectée');
+  });
+
   it('invites the visitor to review the CV when no offers were sent and shows the preserved quota', async () => {
     const html = await renderMatch({
       id: ticketId,

@@ -14,6 +14,7 @@ describe("toDomainJob", () => {
       source: "wttj",
       sourceJobId: "src-1",
       dedupKey: "dedup-1",
+      publishedAt: new Date("2026-04-28T00:00:00.000Z"),
       salaryMin: 50000,
       salaryMax: 70000,
       experienceMin: 2,
@@ -38,8 +39,10 @@ describe("toDomainJob", () => {
       sourceJobId: "src-1",
       dedupKey: "dedup-1",
       fetchedAt: record.fetchedAt,
+      publishedAt: record.publishedAt,
+      salaryMin: 50000,
+      salaryMax: 70000,
     });
-    expect(job).not.toHaveProperty("salaryMin");
     expect(job).not.toHaveProperty("createdAt");
   });
 });

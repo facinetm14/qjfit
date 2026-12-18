@@ -191,6 +191,29 @@ describe('createMatchFlow', () => {
     expect(flow.previewMarkdown.value).toBeNull();
   });
 
+  it('submits only the visible edited Markdown when criteria are selected', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ markdown: 'Backend engineer\nParis', targetRole: 'Backend engineer' }))
+      .mockResolvedValueOnce(Response.json({ error: 'Stop after submission' }, { status: 400 }));
+    vi.stubGlobal('fetch', fetch);
+    const flow = createMatchFlow();
+    flow.selectFile(pdfFile());
+    await flow.preparePreview();
+    expect(flow.detectedRole.value).toBe('Backend engineer');
+
+    const draft = 'Data Engineer\nAdresse : Paris\nPython';
+    flow.editPreviewText(draft);
+    flow.hidePreviewPassage({ start: draft.indexOf('Adresse'), end: draft.indexOf('Python') });
+    await flow.runCheck({ remotePolicy: 'Full' });
+
+    const [url, init] = fetch.mock.lastCall as [string, RequestInit];
+    expect(url).toBe('/api/match');
+    expect(Object.fromEntries((init.body as FormData).entries())).toEqual({
+      cvMarkdown: 'Data Engineer\nPython', remotePolicy: 'Full'
+    });
+    expect(flow.detectedRole.value).toBeNull();
+  });
+
   it('keeps hidden passages restorable while drafting and accepts edits after restoration', async () => {
     vi.spyOn(matchApiClient, 'fetchCvPreview').mockResolvedValueOnce({
       kind: 'ok', markdown: 'Backend engineer\nParis'

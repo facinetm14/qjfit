@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue';
 import type { MatchedJob } from '../types/job.js';
 import type { ApiMatchTicket, ApiScoringReport } from '../types/match-api.js';
+import type { SearchCriteria } from '../types/search-criteria.js';
 import { fetchCvPreview, fetchMatchTicket, submitCvMatch } from '../utils/match-api-client.js';
 import { toMatchedJob } from '../utils/map-scored-job.js';
 import { asSourceRanges, visibleSections } from '../utils/cv-preview.js';
@@ -30,6 +31,7 @@ export function createMatchFlow() {
   const fileError = ref<string | null>(null);
   const isPreviewOpen = ref(false);
   const originalMarkdown = ref<string | null>(null);
+  const detectedRole = ref<string | null>(null);
   const hiddenPassages = ref<readonly HiddenPassage[]>([]);
   const previewSections = computed(() => visibleSections(originalMarkdown.value ?? '', hiddenPassages.value));
   const previewMarkdown = computed(() =>
@@ -48,6 +50,7 @@ export function createMatchFlow() {
   function clearPreview() {
     isPreviewOpen.value = false;
     originalMarkdown.value = null;
+    detectedRole.value = null;
     hiddenPassages.value = [];
     isPreviewLoading.value = false;
     previewError.value = null;
@@ -99,6 +102,7 @@ export function createMatchFlow() {
       if (result.kind === 'ok') {
         // Textarea selection offsets use LF even when the source uses CRLF or CR.
         originalMarkdown.value = result.markdown.replace(/\r\n?/g, '\n');
+        detectedRole.value = result.targetRole ?? null;
       } else {
         previewError.value = result.message;
       }
@@ -150,7 +154,7 @@ export function createMatchFlow() {
     throw new Error('This is taking longer than expected. Please try again.');
   }
 
-  async function runCheck() {
+  async function runCheck(criteria?: SearchCriteria) {
     if (panel.value === 'scanning' || isPreviewLoading.value) return;
     const file = selectedFile.value;
     if (!file) return;
@@ -167,7 +171,7 @@ export function createMatchFlow() {
     attemptReturned.value = false;
 
     try {
-      const submission = await submitCvMatch(previewMarkdown.value ?? file);
+      const submission = await submitCvMatch(previewMarkdown.value ?? file, criteria);
 
       if (submission.kind === 'rate-limited') {
         if (submission.response.code === 'MATCH_UPLOAD_RATE_LIMIT') {
@@ -237,6 +241,7 @@ export function createMatchFlow() {
     fileError,
     isPreviewOpen,
     previewMarkdown,
+    detectedRole,
     hiddenPassages,
     isPreviewLoading,
     previewError,

@@ -1,5 +1,6 @@
 // @vitest-environment vue-client-renderer
 import { expect, it, vi } from 'vitest';
+import { nextTick } from 'vue';
 import PreparationPanel from './PreparationPanel.vue';
 import { renderer, TestNode } from '../../test/vue-client-renderer.js';
 
@@ -39,8 +40,46 @@ it('offers retry and explicit file submission after a failed preview', () => {
     expect(onRetry).toHaveBeenCalledOnce();
     expect(onSubmit).not.toHaveBeenCalled();
     const fallback = root.find(node => node.tag === 'button' && node.props.class === 'secondary')!;
-    fallback.fire('onClick');
-    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(fallback.props.type).toBe('submit');
+    root.find(node => node.tag === 'form')!.fire('onSubmit');
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({});
+  } finally {
+    app.unmount();
+  }
+});
+
+it('keeps role optional and submits only the criteria selected in the form', async () => {
+  const root = new TestNode('#root');
+  const onSubmit = vi.fn();
+  const app = renderer.createApp(PreparationPanel, {
+    filename: 'cv.pdf', loading: false, markdown: 'CV revu', error: null,
+    detectedRole: 'Développeuse backend', hiddenPassages: [], onSubmit
+  });
+  app.mount(root);
+  try {
+    const form = root.find(node => node.tag === 'form')!;
+    form.fire('onSubmit');
+    expect(onSubmit).toHaveBeenLastCalledWith({});
+
+    const suggestion = root.find(node => node.tag === 'button' && node.props.class === 'link role-suggestion')!;
+    expect(suggestion.props.type).toBe('button');
+    suggestion.fire('onClick');
+    await nextTick();
+    expect(root.find(node => node.props.name === 'targetRole')!.props.value).toBe('Développeuse backend');
+
+    for (const [name, value] of [
+      ['targetRole', ' Data Engineer '], ['publishedWithinHours', '48'], ['remotePolicy', 'Full'], ['minimumSalary', '45000']
+    ]) {
+      const field = root.find(node => node.props.name === name)!;
+      field.value = value!;
+      field.fire(field.tag === 'select' ? 'onChange' : 'onInput');
+      await nextTick();
+    }
+
+    form.fire('onSubmit');
+    expect(onSubmit).toHaveBeenLastCalledWith({
+      targetRole: 'Data Engineer', publishedWithinHours: '48', remotePolicy: 'Full', minimumSalary: 45000
+    });
   } finally {
     app.unmount();
   }

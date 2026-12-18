@@ -23,7 +23,46 @@
           @restore="$emit('restore', $event)"
         />
       </details>
-      <button v-if="error" class="secondary" type="button" @click="submit">
+      <fieldset class="criteria" :disabled="loading">
+        <legend>Critères de recherche facultatifs</legend>
+        <label class="field">
+          Poste recherché
+          <input name="targetRole" :value="criteria.targetRole ?? ''" maxlength="160"
+            placeholder="Ex. Développeuse backend" @input="updateRole">
+        </label>
+        <button v-if="suggestedRole" class="link role-suggestion" type="button"
+          @click="criteria = { ...criteria, targetRole: suggestedRole }">
+          Utiliser le poste détecté ({{ suggestedRole }})
+        </button>
+        <div class="criteria-fields">
+          <label class="field">
+            Date de publication
+            <select name="publishedWithinHours" :value="criteria.publishedWithinHours ?? ''" @change="updatePeriod">
+              <option value="">Toutes les dates</option>
+              <option value="24">Dernières 24 h</option>
+              <option value="48">Dernières 48 h</option>
+              <option value="72">Dernières 72 h</option>
+            </select>
+          </label>
+          <label class="field">
+            Mode de travail
+            <select name="remotePolicy" :value="criteria.remotePolicy ?? ''" @change="updateRemote">
+              <option value="">Tous les modes</option>
+              <option value="Hybrid">Hybride</option>
+              <option value="Full">Télétravail intégral</option>
+              <option value="OnSite">Sur site</option>
+            </select>
+          </label>
+          <label class="field">
+            Salaire minimum (brut annuel en €)
+            <input name="minimumSalary" :value="criteria.minimumSalary ?? ''" type="number"
+              step="1" min="0" max="999999999" placeholder="Sans minimum"
+              :aria-describedby="salaryHelpId" @input="updateSalary">
+          </label>
+        </div>
+        <small :id="salaryHelpId">Un minimum exclut les offres sans salaire fixe annoncé.</small>
+      </fieldset>
+      <button v-if="error" class="secondary" type="submit" :disabled="!canSubmitFile">
         Analyser le fichier sans aperçu
       </button>
       <button v-else type="submit" class="primary" :disabled="!canSubmit">
@@ -34,24 +73,75 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, useId } from 'vue';
 import CvTextPreview from './CvTextPreview.vue';
+import type { SearchCriteria } from '../types/search-criteria.js';
 import type { HiddenPassage, TextRange } from '../utils/cv-preview.js';
 
 interface Props {
   filename: string;
   loading: boolean;
   markdown: string | null;
+  detectedRole?: string | null;
   error: string | null;
   hiddenPassages: readonly HiddenPassage[];
 }
 
 const props = defineProps<Props>();
-const emit = defineEmits<{ remove: []; retry: []; submit: []; edit: [string]; hide: [TextRange]; restore: [number] }>();
+const emit = defineEmits<{
+  remove: []; retry: []; submit: [SearchCriteria]; edit: [string]; hide: [TextRange]; restore: [number];
+}>();
+const criteria = defineModel<SearchCriteria>('criteria', { default: () => ({}) });
+const salaryHelpId = useId();
 const canSubmit = computed(() => !props.loading && Boolean(props.markdown?.trim()));
 const canSubmitFile = computed(() => !props.loading && props.markdown === null && Boolean(props.error));
+const suggestedRole = computed(() => props.detectedRole?.slice(0, 160).trim());
+
+function updateRole(event: Event) {
+  criteria.value = { ...criteria.value, targetRole: (event.currentTarget as HTMLInputElement).value };
+}
+
+function updatePeriod(event: Event) {
+  const value = (event.currentTarget as HTMLSelectElement).value;
+  const publishedWithinHours = value === '24' || value === '48' || value === '72' ? value : undefined;
+  criteria.value = { ...criteria.value, publishedWithinHours };
+}
+
+function updateRemote(event: Event) {
+  const value = (event.currentTarget as HTMLSelectElement).value;
+  const remotePolicy = value === 'Full' || value === 'Hybrid' || value === 'OnSite' ? value : undefined;
+  criteria.value = { ...criteria.value, remotePolicy };
+}
+
+function updateSalary(event: Event) {
+  const { value } = event.currentTarget as HTMLInputElement;
+  criteria.value = { ...criteria.value, minimumSalary: value === '' ? undefined : Number(value) };
+}
 
 function submit() {
-  if (canSubmit.value || canSubmitFile.value) emit('submit');
+  if (!canSubmit.value && !canSubmitFile.value) return;
+  const { targetRole, ...filters } = criteria.value;
+  const role = targetRole?.trim();
+  emit('submit', role ? { ...filters, targetRole: role } : filters);
 }
 </script>
+
+<style scoped>
+.criteria {
+  min-width: 0;
+  margin: 16px 0;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.criteria-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 12px;
+  margin: 12px 0 6px;
+}
+.role-suggestion {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+</style>
