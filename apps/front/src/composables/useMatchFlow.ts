@@ -31,12 +31,20 @@ export function createMatchFlow() {
   const fileError = ref<string | null>(null);
   const isPreviewOpen = ref(false);
   const originalMarkdown = ref<string | null>(null);
-  const detectedRole = ref<string | null>(null);
+  const detectionSnapshot = ref<{ markdown: string; role: string | null } | null>(null);
   const hiddenPassages = ref<readonly HiddenPassage[]>([]);
   const previewSections = computed(() => visibleSections(originalMarkdown.value ?? '', hiddenPassages.value));
   const previewMarkdown = computed(() =>
     originalMarkdown.value === null ? null : previewSections.value.map(({ text }) => text).join('')
   );
+  const detectedRole = computed(() => {
+    const snapshot = detectionSnapshot.value;
+    const visible = previewMarkdown.value;
+    if (!snapshot?.role || visible === null) return null;
+    if (visible === snapshot.markdown) return snapshot.role;
+    const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase('fr').replace(/\s+/g, ' ').trim();
+    return normalize(visible).includes(normalize(snapshot.role)) ? snapshot.role : null;
+  });
   const isPreviewLoading = ref(false);
   const previewError = ref<string | null>(null);
   const results = ref<readonly MatchedJob[]>([]);
@@ -50,7 +58,7 @@ export function createMatchFlow() {
   function clearPreview() {
     isPreviewOpen.value = false;
     originalMarkdown.value = null;
-    detectedRole.value = null;
+    detectionSnapshot.value = null;
     hiddenPassages.value = [];
     isPreviewLoading.value = false;
     previewError.value = null;
@@ -102,7 +110,7 @@ export function createMatchFlow() {
       if (result.kind === 'ok') {
         // Textarea selection offsets use LF even when the source uses CRLF or CR.
         originalMarkdown.value = result.markdown.replace(/\r\n?/g, '\n');
-        detectedRole.value = result.targetRole ?? null;
+        detectionSnapshot.value = { markdown: originalMarkdown.value, role: result.targetRole ?? null };
       } else {
         previewError.value = result.message;
       }

@@ -204,14 +204,28 @@ describe('createMatchFlow', () => {
     const draft = 'Data Engineer\nAdresse : Paris\nPython';
     flow.editPreviewText(draft);
     flow.hidePreviewPassage({ start: draft.indexOf('Adresse'), end: draft.indexOf('Python') });
-    await flow.runCheck({ remotePolicy: 'Full' });
+    expect(flow.detectedRole.value).toBeNull();
+    await flow.runCheck({ targetRole: 'Data Engineer', remotePolicy: 'Full' });
 
     const [url, init] = fetch.mock.lastCall as [string, RequestInit];
     expect(url).toBe('/api/match');
     expect(Object.fromEntries((init.body as FormData).entries())).toEqual({
-      cvMarkdown: 'Data Engineer\nPython', remotePolicy: 'Full'
+      cvMarkdown: 'Data Engineer\nPython', targetRole: 'Data Engineer', remotePolicy: 'Full'
     });
     expect(flow.detectedRole.value).toBeNull();
+  });
+
+  it('withdraws a detected role while its text is masked and restores it when visible again', async () => {
+    const markdown = 'Backend engineer\nTypeScript and SQL';
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ markdown, targetRole: 'Backend engineer' })));
+    const flow = createMatchFlow();
+    flow.selectFile(pdfFile());
+    await flow.preparePreview();
+
+    flow.hidePreviewPassage({ start: 0, end: 'Backend engineer'.length });
+    expect(flow.detectedRole.value).toBeNull();
+    flow.restorePreviewPassage(flow.hiddenPassages.value[0]!.id);
+    expect(flow.detectedRole.value).toBe('Backend engineer');
   });
 
   it('keeps hidden passages restorable while drafting and accepts edits after restoration', async () => {

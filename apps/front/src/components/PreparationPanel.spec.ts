@@ -48,7 +48,7 @@ it('offers retry and explicit file submission after a failed preview', () => {
   }
 });
 
-it('keeps role optional and submits only the criteria selected in the form', async () => {
+it('prefills the detected role, allows clearing, and submits corrections', async () => {
   const root = new TestNode('#root');
   const onSubmit = vi.fn();
   const app = renderer.createApp(PreparationPanel, {
@@ -58,14 +58,17 @@ it('keeps role optional and submits only the criteria selected in the form', asy
   app.mount(root);
   try {
     const form = root.find(node => node.tag === 'form')!;
+    const roleInput = root.find(node => node.props.name === 'targetRole')!;
+    expect(roleInput.props.value).toBe('Développeuse backend');
+    form.fire('onSubmit');
+    expect(onSubmit).toHaveBeenLastCalledWith({ targetRole: 'Développeuse backend' });
+
+    roleInput.value = '';
+    roleInput.fire('onInput');
+    await nextTick();
+    expect(roleInput.props.value).toBe('');
     form.fire('onSubmit');
     expect(onSubmit).toHaveBeenLastCalledWith({});
-
-    const suggestion = root.find(node => node.tag === 'button' && node.props.class === 'link role-suggestion')!;
-    expect(suggestion.props.type).toBe('button');
-    suggestion.fire('onClick');
-    await nextTick();
-    expect(root.find(node => node.props.name === 'targetRole')!.props.value).toBe('Développeuse backend');
 
     for (const [name, value] of [
       ['targetRole', ' Data Engineer '], ['publishedWithinHours', '48'], ['remotePolicy', 'Full'], ['minimumSalary', '45000']
