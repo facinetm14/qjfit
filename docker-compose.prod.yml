@@ -50,6 +50,7 @@ services:
     env_file:
       - .env
     environment:
+      REDIS_URL: redis://redis:6379
       SCORING_SINGLE_BATCH: "true"
     networks:
       - qjfit-network
