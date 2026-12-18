@@ -66,7 +66,7 @@ export async function submitCvMatch(cv: File | string, criteria: SearchCriteria 
     return { kind: 'unconfirmed' };
   }
 
-  if (response.status >= 500) return { kind: 'unconfirmed' };
+  if (requestId && response.status >= 500) return { kind: 'unconfirmed' };
 
   if (response.status === 429) {
     return { kind: 'rate-limited', response: (await response.json()) as ApiRateLimitExceededResponse };

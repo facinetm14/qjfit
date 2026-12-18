@@ -1,4 +1,7 @@
 import { CreateMatchRequestUseCase } from "./create-match-request.usecase.js";
+import { GetMatchTicketUseCase } from "./get-match-ticket.usecase.js";
+import { Redis } from "ioredis";
+import { RedisMatchTicketStoreAdapter } from "../../infrastructure/adapters/output/match-ticket/redis-match-ticket-store.adapter.js";
 import type { MatchAttemptDecision, RateLimiterPort } from "@rate-limiting/application/ports/rate-limiter.port.js";
 import type { RateLimitDecision } from "@rate-limiting/domain/rate-limit-decision.entity.js";
 import type {
@@ -11,6 +14,7 @@ import type { LoggerPort } from "@shared/application/ports/logger.port.js";
 import type { Job } from "@jobs/domain/job.entity.js";
 import type { MatchTicket } from "../../domain/match-ticket.entity.js";
 import type { MatchScoringResult, ScoredJob } from "@scoring/domain/scored-job.entity.js";
+import { ScoreMatchCandidatesUseCase } from "@scoring/application/usecases/score-match-candidates.usecase.js";
 import type {
   ScoreMatchCandidatesInput,
   ScoreMatchCandidatesPort,
@@ -234,6 +238,71 @@ describe("CreateMatchRequestUseCase", () => {
     expect(scorer.calls).toHaveLength(1);
     expect(await tickets.get(ticketId)).toMatchObject({ status: "completed" });
   });
+  it.each([true, false])("reopens scores and skills without saving CV excerpts (verified evidence: %s)", async (hasEvidence) => {
+    const redis = new Redis({ lazyConnect: true });
+    const records = new Map<string, string>();
+    jest.spyOn(redis, "get").mockImplementation(async (key) => records.get(String(key)) ?? null);
+    jest.spyOn(redis, "set").mockImplementation(async (key, value) => {
+      records.set(String(key), String(value));
+      return "OK";
+    });
+    const tickets = new RedisMatchTicketStoreAdapter(redis);
+    const job = buildJob({ description: "Build APIs with TypeScript." });
+    const excerpt = "Maintenu trois API en TypeScript.";
+    const verified = { skill: "TypeScript", level: "Confirmé", excerpt };
+    const scores = new ScoreMatchCandidatesUseCase(
+      { scoreBatch: async () => [{
+        jobId: job.id,
+        score: 80,
+        summary: `Expérience en développement d'API. « ${excerpt} »`,
+        matchReasons: ["TypeScript", excerpt],
+        missingSkills: ["Kubernetes", excerpt],
+        seniorityFit: `good: ${excerpt}`,
+        redFlags: [excerpt],
+        skillEvidence: hasEvidence ? [verified] : [],
+      }] },
+      { embed: async () => [1] },
+      new FakeLogger(),
+      { candidateLimit: 1, decayDays: 14, roleSimilarityThreshold: 0.25, batchSize: 1 },
+    );
+    const create = new CreateMatchRequestUseCase(
+      new FakeRateLimiter(allowedDecision()),
+      new FakeCvTextExtractor(),
+      tickets,
+      new FakeJobsRepository([job]),
+      new FakeEnsureFreshJobPoolForSignature(),
+      scores,
+      new FakeLogger(),
+    );
+
+    const { ticketId } = await create.execute({
+      cvMarkdown: `Backend Developer\n${excerpt}`,
+      ip: "203.0.113.5",
+      now: new Date("2026-07-24T10:00:00.000Z"),
+    });
+    await flushMicrotasks();
+
+    const live = await new GetMatchTicketUseCase(tickets).execute(ticketId);
+    expect(live).toMatchObject({
+      status: "completed",
+      results: [{ job: { id: job.id }, score: 80 }],
+    });
+    expect(live).toHaveProperty("skillEvidenceByJob", hasEvidence ? { [job.id]: [verified] } : {});
+    expect(JSON.parse(records.get(`match-ticket:${ticketId}`)!)).not.toHaveProperty("skillEvidenceByJob");
+    expect(records.get(`match-ticket:${ticketId}`)).not.toContain(excerpt);
+    const reopened = await new GetMatchTicketUseCase(new RedisMatchTicketStoreAdapter(redis)).execute(ticketId);
+    expect(reopened).toMatchObject({
+      status: "completed",
+      results: [{
+        score: 80,
+        summary: expect.stringContaining("Expérience en développement d'API."),
+        matchReasons: expect.arrayContaining(["TypeScript"]),
+        missingSkills: expect.arrayContaining(["Kubernetes"]),
+      }],
+    });
+    expect(reopened).not.toHaveProperty("skillEvidenceByJob");
+  });
+
   it.each([
     { sent: 0, expected: { status: "completed", results: [], remaining: 2 } },
     { sent: 1, expected: {
@@ -442,7 +511,7 @@ describe("CreateMatchRequestUseCase", () => {
     const ticket = await matchTicketStore.get(ticketId);
     expect(ticket).toMatchObject({
       status: "failed",
-      error: "fetch failed, no cache",
+      error: "Match processing failed. Please try again.",
     });
   });
 
@@ -469,7 +538,7 @@ describe("CreateMatchRequestUseCase", () => {
     const ticket = await matchTicketStore.get(ticketId);
     expect(ticket).toMatchObject({
       status: "failed",
-      error: "pool unavailable",
+      error: "Match processing failed. Please try again.",
     });
     expect(logger.errors).toHaveLength(1);
   });
@@ -497,7 +566,7 @@ describe("CreateMatchRequestUseCase", () => {
     const ticket = await matchTicketStore.get(ticketId);
     expect(ticket).toMatchObject({
       status: "failed",
-      error: "scoring provider unavailable",
+      error: "Match processing failed. Please try again.",
     });
   });
 

@@ -42,6 +42,7 @@ model Job {
   source         String
   sourceJobId    String?
   dedupKey       String
+  salaryLabel    String?
   salaryMin      Int?
   salaryMax      Int?
   experienceMin  Int?

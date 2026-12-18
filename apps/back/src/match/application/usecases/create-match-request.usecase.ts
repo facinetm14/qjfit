@@ -24,10 +24,12 @@ import {
 } from "@cv/domain/convert-cv-to-markdown.js";
 import type { CvContext } from "@cv/domain/cv-context.entity.js";
 import { MatchRateLimitExceededError } from "@rate-limiting/domain/errors/match-rate-limit-exceeded.error.js";
-import type { ScoreMatchCandidatesPort } from "@scoring/application/usecases/score-match-candidates.usecase.js";
+import type {
+  ScoreMatchCandidatesOutput,
+  ScoreMatchCandidatesPort,
+} from "@scoring/application/usecases/score-match-candidates.usecase.js";
 import { buildQuerySignature } from "@fetch-runs/domain/query-signature.js";
 import type { EnsureFreshJobPoolForSignaturePort } from "@fetch-runs/application/usecases/ensure-fresh-job-pool-for-signature.usecase.js";
-import type { MatchScoringResult } from "@scoring/domain/scored-job.entity.js";
 import { PORT_TYPES } from "@shared/application/tokens.js";
 
 export type CreateMatchRequestInput = {
@@ -61,13 +63,6 @@ function matchFingerprint(input: CreateMatchRequestInput, requestId: string): st
     ]))
     .update(input.cvFile?.buffer ?? input.cvMarkdown ?? "")
     .digest("hex");
-}
-
-function toErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return "Unknown error";
 }
 
 @injectable()
@@ -154,8 +149,8 @@ export class CreateMatchRequestUseCase {
     if (!input.requestId) await this.matchTicketStore.createPending(ticketId, input.now);
 
     queueMicrotask(() => {
-      this.runMatchPipeline(ticketId, cvContext, cvMarkdown, input.now, refund, criteria).catch((error) => {
-        this.logger.error({ err: error }, "Match pipeline failed");
+      this.runMatchPipeline(ticketId, cvContext, cvMarkdown, input.now, refund, criteria).catch(() => {
+        this.logger.error({ code: "match_pipeline_failed" }, "Match pipeline failed");
       });
     });
   }
@@ -169,7 +164,7 @@ export class CreateMatchRequestUseCase {
     criteria: MatchCriteria,
   ): Promise<void> {
     const scopedLocation = criteria.remotePolicy === "Full" ? null : cvContext.location;
-    let scoring: MatchScoringResult;
+    let scoring: ScoreMatchCandidatesOutput;
     try {
       await this.ensureFreshJobPoolForSignature.execute({
         querySignature: buildQuerySignature({ ...cvContext, location: scopedLocation }),
@@ -195,11 +190,12 @@ export class CreateMatchRequestUseCase {
       });
     } catch (error) {
       const remaining = await this.refundAttempt(refund);
-      await this.matchTicketStore.markFailed(ticketId, toErrorMessage(error), remaining);
+      await this.matchTicketStore.markFailed(ticketId, "Match processing failed. Please try again.", remaining);
       throw error;
     }
 
-    const { sent, evaluated } = scoring.report;
+    const { results, report, skillEvidenceByJob } = scoring;
+    const { sent, evaluated } = report;
     const remaining = evaluated === 0 ? await this.refundAttempt(refund) : undefined;
     if (sent > 0 && evaluated === 0) {
       await this.matchTicketStore.markFailed(
@@ -209,7 +205,7 @@ export class CreateMatchRequestUseCase {
       );
       return;
     }
-    await this.matchTicketStore.markCompleted(ticketId, scoring, remaining);
+    await this.matchTicketStore.markCompleted(ticketId, { results, report }, remaining, skillEvidenceByJob);
   }
 
   private async refundAttempt(
@@ -217,8 +213,8 @@ export class CreateMatchRequestUseCase {
   ): Promise<number | undefined> {
     try {
       return await refund(new Date());
-    } catch (error) {
-      this.logger.error({ err: error }, "Could not return the match attempt");
+    } catch {
+      this.logger.error({ code: "match_refund_failed" }, "Could not return the match attempt");
       return undefined;
     }
   }

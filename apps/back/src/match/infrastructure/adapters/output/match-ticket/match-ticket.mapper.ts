@@ -12,7 +12,7 @@ type SerializedScoredJob = Omit<ScoredJob, "job"> & {
 
 type SerializedMatchTicket =
   | { readonly id: string; readonly status: "pending"; readonly createdAt: string }
-  | (Omit<CompletedMatchTicket, "createdAt" | "results"> & {
+  | (Omit<CompletedMatchTicket, "createdAt" | "results" | "skillEvidenceByJob"> & {
       readonly createdAt: string;
       readonly results: readonly SerializedScoredJob[];
     })

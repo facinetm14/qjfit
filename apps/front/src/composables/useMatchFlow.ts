@@ -183,7 +183,10 @@ export function createMatchFlow() {
           showFailure(ticket.error);
         } else {
           const now = new Date();
-          results.value = ticket.results.map((job) => toMatchedJob(job, now));
+          const evidenceByJob = ticket.skillEvidenceByJob;
+          results.value = ticket.results.map((job) =>
+            toMatchedJob(job, now, evidenceByJob === undefined ? undefined : evidenceByJob[job.job.id] ?? [])
+          );
           report.value = ticket.report;
           panel.value = 'results';
         }
@@ -263,7 +266,7 @@ export function createMatchFlow() {
     retrySubmission = null;
     selectedFile.value = null;
     clearPreview();
-    await sendMatch({ cv, criteria, requestId, startedAt });
+    await sendMatch({ cv, requestId, startedAt, ...(criteria === undefined ? {} : { criteria }) });
   }
 
   async function resumeMatch(): Promise<boolean> {

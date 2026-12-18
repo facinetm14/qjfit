@@ -1,20 +1,20 @@
 import { NormalizeAndPersistJobsUseCase } from "./normalize-and-persist-jobs.usecase";
 import type { JobsRepositoryPort } from "../ports/jobs-repository.port.js";
 import type { Job } from "@jobs/domain/job.entity.js";
+import { findMatchingOffer } from "@jobs/domain/job-identity.js";
 import type { NormalizedJobInput } from "@jobs/domain/normalized-job.entity.js";
 import type { RawJob } from "@shared/domain/raw-job.entity.js";
 
 class FakeJobsRepository implements JobsRepositoryPort {
-  private readonly dedupKeys = new Set<string>();
+  private readonly seen: Job[] = [];
 
   async createIfNotExists(input: NormalizedJobInput): Promise<Job | null> {
-    if (this.dedupKeys.has(input.dedupKey)) {
+    if (findMatchingOffer(this.seen.filter((job) => job.dedupKey === input.dedupKey), input)) {
       return null;
     }
 
-    this.dedupKeys.add(input.dedupKey);
-    return {
-      id: `job-${this.dedupKeys.size}`,
+    const job: Job = {
+      id: `job-${this.seen.length}`,
       title: input.title,
       company: input.company,
       location: input.location,
@@ -26,16 +26,19 @@ class FakeJobsRepository implements JobsRepositoryPort {
       sourceJobId: input.sourceJobId,
       dedupKey: input.dedupKey,
       fetchedAt: input.fetchedAt,
+      ...(input.publishedAt ? { publishedAt: input.publishedAt } : {}),
     };
+    this.seen.push(job);
+    return job;
   }
 
   async findMany(): Promise<readonly Job[]> {
-    return [];
+    return this.seen;
   }
 }
 
 describe("NormalizeAndPersistJobsUseCase", () => {
-  it("skips duplicates across sources", async () => {
+  it("keeps ambiguous cross-source matches with omitted contract separate", async () => {
     const repo = new FakeJobsRepository();
     const usecase = new NormalizeAndPersistJobsUseCase(repo);
     const rawJobs: RawJob[] = [
@@ -63,7 +66,8 @@ describe("NormalizeAndPersistJobsUseCase", () => {
       },
     ];
     const result = await usecase.execute(rawJobs);
-    expect(result.created).toBe(1);
-    expect(result.skipped).toBe(1);
+    expect(result.created).toBe(2);
+    expect(result.skipped).toBe(0);
+    expect(await repo.findMany()).toMatchObject([{ contractType: "Other" }, { contractType: "Other" }]);
   });
 });

@@ -2,6 +2,7 @@ import { inject, injectable } from "inversify";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { Job } from "@jobs/domain/job.entity.js";
 import { extractJobDescriptionEvidence } from "@jobs/domain/job-description-evidence.js";
+import { findMatchingOffer } from "@jobs/domain/job-identity.js";
 import type { NormalizedJobInput } from "@jobs/domain/normalized-job.entity.js";
 import type { JobsRepositoryPort } from "@jobs/application/ports/jobs-repository.port.js";
 import { toDomainJob } from "./job.mapper.js";
@@ -41,6 +42,7 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
           dedupKey: input.dedupKey,
           fetchedAt: input.fetchedAt,
           publishedAt: input.publishedAt ?? null,
+          salaryLabel: input.salaryLabel ?? null,
           salaryMin: input.salaryMin ?? null,
           salaryMax: input.salaryMax ?? null,
         },
@@ -69,29 +71,35 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
     const duplicates = await this.prisma.job.findMany({
       where: {
         OR: [
-          { dedupKey: input.dedupKey, contractType: input.contractType },
+          { dedupKey: input.dedupKey },
           ...(input.sourceJobId
             ? [{ source: input.source, sourceJobId: input.sourceJobId }]
             : []),
         ],
       },
-      select: { id: true, description: true, source: true, sourceJobId: true },
+      select: {
+        id: true, description: true, source: true, sourceJobId: true,
+        url: true, publishedAt: true, contractType: true,
+      },
       orderBy: { createdAt: "asc" },
     });
 
-    // The source's own identifier takes precedence when a refreshed title
-    // also collides with another offer's deduplication key.
-    const sourceMatch = duplicates.find((job) =>
-      input.sourceJobId && job.source === input.source && job.sourceJobId === input.sourceJobId,
-    );
-    return sourceMatch ?? duplicates[0];
+    return findMatchingOffer(duplicates, input);
   }
 
   private async refreshSourceMetadata(
-    existing: Pick<Job, "id" | "source" | "sourceJobId">,
+    existing: Pick<Job, "id" | "source" | "sourceJobId" | "contractType">,
     input: NormalizedJobInput,
   ): Promise<void> {
-    if (!input.sourceJobId || existing.source !== input.source || existing.sourceJobId !== input.sourceJobId) return;
+    if (!input.sourceJobId || existing.source !== input.source || existing.sourceJobId !== input.sourceJobId) {
+      if (existing.contractType === "Other" && input.contractType !== "Other") {
+        await this.prisma.job.updateMany({
+          where: { id: existing.id, contractType: "Other" },
+          data: { contractType: input.contractType },
+        });
+      }
+      return;
+    }
     if (input.publishedAt) {
       await this.prisma.job.updateMany({
         where: { id: existing.id, publishedAt: null },
@@ -101,10 +109,13 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
     await this.prisma.job.updateMany({
       where: { id: existing.id },
       data: {
-        contractType: input.contractType,
+        ...(input.contractType === "Other" ? {} : { contractType: input.contractType }),
         remotePolicy: input.remotePolicy,
-        salaryMin: input.salaryMin ?? null,
-        salaryMax: input.salaryMax ?? null,
+        ...(input.salaryLabel === undefined ? {} : {
+          salaryLabel: input.salaryLabel,
+          salaryMin: input.salaryMin ?? null,
+          salaryMax: input.salaryMax ?? null,
+        }),
       },
     });
   }

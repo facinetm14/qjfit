@@ -145,9 +145,12 @@ describe('createMatchFlow', () => {
 
     expect(fetch).toHaveBeenLastCalledWith('/api/match', {
       method: 'POST',
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      headers: expect.any(Headers),
       body: '  Ingénieure\n\n\nMobilité : Lyon  \n'
     });
+    const headers = new Headers(fetch.mock.lastCall?.[1].headers);
+    expect(headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(headers.get('idempotency-key')).toMatch(/^[a-f0-9-]{36}$/);
   });
 
   it('hides only the selected occurrence and restores just that passage after reopening', async () => {
@@ -185,9 +188,12 @@ describe('createMatchFlow', () => {
 
     expect(fetch).toHaveBeenLastCalledWith('/api/match', {
       method: 'POST',
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      headers: expect.any(Headers),
       body: 'Backend engineer\nPython and PostgreSQL'
     });
+    const headers = new Headers(fetch.mock.lastCall?.[1].headers);
+    expect(headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(headers.get('idempotency-key')).toMatch(/^[a-f0-9-]{36}$/);
     expect(flow.selectedFile.value).toBeNull();
     expect(flow.previewMarkdown.value).toBeNull();
   });

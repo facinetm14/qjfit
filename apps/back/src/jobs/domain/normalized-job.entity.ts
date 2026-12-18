@@ -13,6 +13,7 @@ export interface NormalizedJobInput {
   readonly dedupKey: string;
   readonly fetchedAt: Date;
   readonly publishedAt?: Date | null;
+  readonly salaryLabel?: string;
   readonly salaryMin?: number | null;
   readonly salaryMax?: number | null;
 }

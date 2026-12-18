@@ -140,6 +140,7 @@ export function createMatchRouter(deps: MatchControllerDependencies): Router {
           res.status(404).json({ error: "Match ticket not found." });
           return;
         }
+        res.setHeader("Cache-Control", "no-store");
         res.status(200).json(ticket);
       } catch (error) {
         next(error);
