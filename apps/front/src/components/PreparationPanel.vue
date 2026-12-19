@@ -37,8 +37,9 @@
         <label class="field">
           Poste recherché
           <input name="targetRole" :value="visibleRole" maxlength="160"
-            placeholder="Ex. Développeuse backend" @input="updateRole">
+            placeholder="Ex. Développeuse backend" :aria-describedby="roleHelpId" @input="updateRole">
         </label>
+        <small :id="roleHelpId">Si ce champ est vide, le poste est détecté à partir du CV analysé.</small>
         <div class="criteria-fields">
           <label class="field">
             Date de publication
@@ -105,6 +106,7 @@ const emit = defineEmits<{
   remove: []; replace: [File]; retry: []; submit: [SearchCriteria]; edit: [string]; hide: [TextRange]; restore: [number];
 }>();
 const criteria = defineModel<SearchCriteria>('criteria', { default: () => ({}) });
+const roleHelpId = useId();
 const salaryHelpId = useId();
 const replacementInput = ref<HTMLInputElement | null>(null);
 
