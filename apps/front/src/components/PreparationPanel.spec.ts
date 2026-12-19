@@ -60,6 +60,10 @@ it('prefills the detected role, allows clearing, and submits corrections', async
     const form = root.find(node => node.tag === 'form')!;
     const roleInput = root.find(node => node.props.name === 'targetRole')!;
     expect(roleInput.props.value).toBe('Développeuse backend');
+    const roleHelpId = roleInput.props['aria-describedby'];
+    expect(roleHelpId).toBeTruthy();
+    const roleHelp = root.find(node => node.props.id === roleHelpId);
+    expect(roleHelp?.text).toBe('Si ce champ est vide, le poste est détecté à partir du CV analysé.');
     form.fire('onSubmit');
     expect(onSubmit).toHaveBeenLastCalledWith({ targetRole: 'Développeuse backend' });
 
