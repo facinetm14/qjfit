@@ -21,8 +21,9 @@ try {
     return route.continue();
   });
   await page.goto(origin);
-  await page.getByRole('button', { name: 'Choisir un fichier' }).waitFor();
-  await page.locator('input[type=file]').setInputFiles({
+  const cvInput = page.locator('input[type=file]:not([disabled])');
+  await cvInput.waitFor({ state: 'attached' });
+  await cvInput.setInputFiles({
     name: 'cv-fictif.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% Synthetic upload fixture\n%%EOF'),
   });
   const role = page.getByRole('textbox', { name: 'Poste recherché', exact: true });
