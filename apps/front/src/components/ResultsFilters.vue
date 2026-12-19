@@ -49,6 +49,15 @@
         </select>
       </div>
 
+      <div v-if="!example" class="field">
+        <label :for="publicationId">Période de publication</label>
+        <select :id="publicationId" :value="publicationWindow" @change="updatePublicationWindow">
+          <option v-for="value in recencyOptions" :key="value" :value="value">
+            {{ recencyLabels[value] }}
+          </option>
+        </select>
+      </div>
+
       <fieldset>
         <legend>Mode de travail</legend>
         <div class="chip-row">
@@ -86,6 +95,7 @@ interface Props {
   contracts: readonly ContractType[];
   remotePolicies: readonly RemotePolicy[];
   recencyWindow: RecencyWindow;
+  publicationWindow: RecencyWindow;
 }
 
 defineProps<Props>();
@@ -95,10 +105,12 @@ const emit = defineEmits<{
   (e: 'toggle-contract', value: ContractType): void;
   (e: 'toggle-remote', value: RemotePolicy): void;
   (e: 'update:recencyWindow', value: RecencyWindow): void;
+  (e: 'update:publicationWindow', value: RecencyWindow): void;
 }>();
 
 const scoreId = useId();
 const recencyId = useId();
+const publicationId = useId();
 const remoteLabels: Readonly<Record<RemotePolicy, string>> = {
   Full: 'Télétravail complet', Hybrid: 'Hybride', OnSite: 'Sur site', Unknown: 'Non renseigné'
 };
@@ -109,6 +121,10 @@ const recencyLabels: Readonly<Record<RecencyWindow, string>> = {
 
 function updateRecency(event: Event) {
   emit('update:recencyWindow', (event.currentTarget as HTMLSelectElement).value as RecencyWindow);
+}
+
+function updatePublicationWindow(event: Event) {
+  emit('update:publicationWindow', (event.currentTarget as HTMLSelectElement).value as RecencyWindow);
 }
 
 const sourceOptions = ALL_SOURCES;

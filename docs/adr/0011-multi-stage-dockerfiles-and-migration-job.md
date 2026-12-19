@@ -81,18 +81,27 @@ finish applying migrations). This keeps the Prisma CLI out of the lean
 
 ### BuildKit cache mounts for Yarn's package cache
 
-Both Dockerfiles' `yarn install` steps now use
-`RUN --mount=type=cache,target=/usr/local/share/.cache/yarn`. This persists
-Yarn's fetched-package cache across build invocations (independent of
-`--no-cache`, which only affects layer caching) — directly mitigating the
-network flakiness that has repeatedly interrupted builds in this
-environment and will likely also help on a resource-constrained VPS.
+Both Dockerfiles use the `qjfit-yarn-v1` BuildKit cache in
+`/home/node/.yarn-cache`. The `node` user owns the cache and runs the development
+servers and migration job. `sharing=locked` serializes Yarn Classic installs
+when Compose builds the two apps in parallel. CI builds both development targets
+in a single Compose invocation.
 
 ### `docker-compose.yml` (dev) changes
 
 `api` and `web` now build with `target: dev` and bind-mount their
 respective `apps/*` source directories, giving real hot-reload development
 via Docker Compose instead of a full rebuild per change.
+
+The web source bind is read-only. The `node` user needs read and directory
+traverse access to the host checkout, regardless of its owner UID. The dev
+target uses Vite's runner to load the config without writing a temporary
+bundle. Vite writes optimized dependencies to `/app/node_modules/.vite` in
+the container, outside the source bind.
+
+The web service targets the Compose API service when `VITE_API_URL` is empty.
+Compose checks the API's `/health` endpoint so `docker compose up --wait`
+reports startup failures.
 
 ## Consequences
 

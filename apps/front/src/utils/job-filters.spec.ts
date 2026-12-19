@@ -31,6 +31,9 @@ const baseFilters: JobFilters = {
   sortOrder: 'score'
 };
 
+const now = Date.parse('2026-12-04T18:30:00.000Z');
+const dayMs = 24 * 60 * 60 * 1000;
+
 describe('filterAndSortJobs', () => {
   it('excludes jobs scoring below the minimum threshold', () => {
     const jobs = [buildJob({ id: '1', score: 90 }), buildJob({ id: '2', score: 40 })];
@@ -112,6 +115,43 @@ describe('filterAndSortJobs', () => {
     const jobs = [buildJob({ id: '1', daysAgo: 5 }), buildJob({ id: '2', daysAgo: 0 }), buildJob({ id: '3', daysAgo: 2 })];
     const result = filterAndSortJobs(jobs, { ...baseFilters, sortOrder: 'date' });
     expect(result.map((j) => j.id)).toEqual(['2', '3', '1']);
+  });
+
+  it('filters by publication independently of collection and keeps unknown dates in the all-dates view', () => {
+    const jobs = [
+      buildJob({ id: 'recent', daysAgo: 0, publishedAt: '2026-12-04T11:00:00Z', publicationDaysAgo: 0 }),
+      buildJob({ id: 'recollected', daysAgo: 0, publishedAt: '2026-11-26T11:00:00Z', publicationDaysAgo: 8 }),
+      buildJob({ id: 'unknown', daysAgo: 0 })
+    ];
+    expect(filterAndSortJobs(jobs, { ...baseFilters, recencyWindow: '24h' }, now)).toEqual(jobs);
+    expect(filterAndSortJobs(jobs, { ...baseFilters, publicationWindow: '24h' }, now)).toEqual([jobs[0]]);
+  });
+
+  it.each([
+    { window: '24h', days: 1 },
+    { window: '3d', days: 3 }
+  ] as const)('applies the exact rolling $window publication cutoff', ({ window, days }) => {
+    const jobs = [
+      buildJob({ id: 'below', publishedAt: new Date(now - days * dayMs + 1).toISOString(), publicationDaysAgo: days - 1 }),
+      buildJob({ id: 'exact', publishedAt: new Date(now - days * dayMs).toISOString(), publicationDaysAgo: days }),
+      buildJob({ id: 'above', publishedAt: new Date(now - days * dayMs - 1).toISOString(), publicationDaysAgo: days }),
+      buildJob({ id: 'unknown' }),
+      buildJob({ id: 'invalid', publishedAt: 'invalid' })
+    ];
+
+    expect(filterAndSortJobs(jobs, { ...baseFilters, publicationWindow: window }, now).map(job => job.id))
+      .toEqual(['below', 'exact']);
+    expect(filterAndSortJobs(jobs, { ...baseFilters, publicationWindow: 'all' }, now)).toEqual(jobs);
+  });
+
+  it('sorts by exact publication time and puts unknown publication dates last', () => {
+    const jobs = [
+      buildJob({ id: 'unknown', daysAgo: 0 }),
+      buildJob({ id: 'morning', publishedAt: '2026-12-03T09:00:00Z' }),
+      buildJob({ id: 'evening', publishedAt: '2026-12-03T18:00:00Z' })
+    ];
+    const result = filterAndSortJobs(jobs, { ...baseFilters, sortOrder: 'publication' });
+    expect(result.map((job) => job.id)).toEqual(['evening', 'morning', 'unknown']);
   });
 });
 

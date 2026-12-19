@@ -63,6 +63,16 @@ describe('toMatchedJob', () => {
 
     expect(result.daysAgo).toBe(0);
   });
+
+  it('keeps the age of a published offer separate from the age of its latest collection', () => {
+    const base = buildScoredJob();
+    const now = new Date('2026-07-24T00:00:00.000Z');
+    const publishedAt = '2026-07-12T00:00:00.000Z';
+    expect(toMatchedJob({ ...base, job: { ...base.job, publishedAt } }, now)).toMatchObject({
+      publishedAt, daysAgo: 4, publicationDaysAgo: 12
+    });
+    expect(toMatchedJob({ ...base, job: { ...base.job, publishedAt: null } }, now)).not.toHaveProperty('publicationDaysAgo');
+  });
 });
 
 it('keeps the conditions version and winning salary together in the visible result', () => {

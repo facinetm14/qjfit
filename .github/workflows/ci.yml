@@ -69,3 +69,20 @@ jobs:
           cp .env.example "$fixture/.env"
           docker compose -f "$fixture/docker-compose.prod.yml" config --format json |
             node ops/check-release-compose.mjs
+
+  dev-compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify local Compose configuration and build both apps
+        run: |
+          cp .env.example .env
+          VITE_API_URL= docker compose config --format json |
+            jq -e '
+              .services.web.environment.VITE_API_URL == "http://api:3000" and
+              any(.services.web.volumes[]; .type == "bind" and .target == "/app/apps/front" and .read_only == true) and
+              (.services.api.healthcheck.test[1] | endswith("/health\""))
+            ' > /dev/null
+          VITE_API_URL=http://api-override:3000 docker compose config --format json |
+            jq -e '.services.web.environment.VITE_API_URL == "http://api-override:3000"' > /dev/null
+          docker compose --progress plain build api web
