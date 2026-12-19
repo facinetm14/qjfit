@@ -8,8 +8,9 @@ const codespaceHost =
     ? `${process.env.CODESPACE_NAME}-5173.${process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}`
     : undefined;
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ command, mode }) => ({
   plugins: [vue()],
+  cacheDir: command === 'serve' ? process.env.QJFIT_VITE_CACHE_DIR : undefined,
   resolve: {
     alias: mode === 'test' ? {
       'vitest-environment-vue-client-renderer': fileURLToPath(new URL('./test/vue-client-environment.mjs', import.meta.url))
@@ -22,7 +23,7 @@ export default defineConfig(({ mode }) => ({
     allowedHosts: codespaceHost ? ['qjfit', codespaceHost] : ['qjfit'],
     proxy: {
       '/api': {
-        target: process.env.VITE_API_URL ?? 'http://localhost:3000',
+        target: process.env.VITE_API_URL?.trim() || 'http://localhost:3000',
         changeOrigin: true
       }
     }

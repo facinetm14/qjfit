@@ -30,6 +30,7 @@
       :contracts="contracts"
       :remote-policies="remotePolicies"
       :recency-window="recencyWindow"
+      v-model:publication-window="publicationWindow"
       :example="example"
       @update:min-score="minScore = $event"
       @toggle-source="toggleSource"
@@ -43,7 +44,8 @@
         Trier par
         <select v-model="sortOrder">
           <option value="score">Note</option>
-          <option value="date">{{ example ? 'Date de publication' : 'Date de collecte' }}</option>
+          <option v-if="!example" value="date">Date de collecte</option>
+          <option value="publication">Date de publication</option>
         </select>
       </label>
     </div>
@@ -93,7 +95,7 @@ const availability = useOfferAvailability(() =>
   props.example || props.checkAvailability === false ? [] : props.jobs.map(job => job.id));
 
 const {
-  minScore, sources, contracts, remotePolicies, recencyWindow, sortOrder, filteredJobs,
+  minScore, sources, contracts, remotePolicies, recencyWindow, publicationWindow, sortOrder, filteredJobs,
   toggleSource, toggleContract, toggleRemote, setRecencyWindow
 } = useJobFilters(toRef(props, 'jobs'));
 const maximumScore = computed(() => Math.max(...props.jobs.map(job => job.score)));
@@ -104,6 +106,7 @@ function resetFilters() {
   remotePolicies.value = [...ALL_REMOTE];
   sources.value = [...ALL_SOURCES];
   recencyWindow.value = 'all';
+  publicationWindow.value = 'all';
 }
 
 function exportCsv() {

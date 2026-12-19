@@ -13,6 +13,7 @@ export function useJobFilters(jobs: Ref<readonly MatchedJob[]>) {
   const contracts = ref<ContractType[]>([...ALL_CONTRACTS]);
   const remotePolicies = ref<RemotePolicy[]>([...ALL_REMOTE]);
   const recencyWindow = ref<RecencyWindow>('all');
+  const publicationWindow = ref<RecencyWindow>('all');
   const sortOrder = ref<SortOrder>('score');
 
   const filteredJobs = computed(() =>
@@ -22,6 +23,7 @@ export function useJobFilters(jobs: Ref<readonly MatchedJob[]>) {
       contracts: contracts.value,
       remotePolicies: remotePolicies.value,
       recencyWindow: recencyWindow.value,
+      publicationWindow: publicationWindow.value,
       sortOrder: sortOrder.value
     })
   );
@@ -45,6 +47,7 @@ export function useJobFilters(jobs: Ref<readonly MatchedJob[]>) {
     contracts,
     remotePolicies,
     recencyWindow,
+    publicationWindow,
     sortOrder,
     filteredJobs,
     toggleSource,

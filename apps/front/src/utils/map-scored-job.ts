@@ -13,6 +13,7 @@ export function toMatchedJob(
   skillEvidence?: readonly ApiSkillEvidence[],
   appliedMinimumSalary?: number
 ): MatchedJob {
+  const publishedAt = scoredJob.job.publishedAt;
   return {
     id: scoredJob.job.id,
     title: scoredJob.job.title,
@@ -24,7 +25,7 @@ export function toMatchedJob(
     score: scoredJob.score,
     rankingScore: scoredJob.rankingScore,
     daysAgo: daysSince(new Date(scoredJob.job.fetchedAt), now),
-    ...(scoredJob.job.publishedAt ? { publishedAt: scoredJob.job.publishedAt } : {}),
+    ...(publishedAt ? { publishedAt, publicationDaysAgo: daysSince(new Date(publishedAt), now) } : {}),
     ...(scoredJob.job.conditionsVersion ? { conditionsVersion: scoredJob.job.conditionsVersion } : {}),
     ...(scoredJob.job.salaryLabel ? { salaryLabel: scoredJob.job.salaryLabel } : {}),
     ...(scoredJob.job.salaryMin != null ? { salaryMin: scoredJob.job.salaryMin } : {}),

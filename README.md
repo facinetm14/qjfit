@@ -40,15 +40,9 @@ ops/
 cp .env.example .env
 ```
 
-2. Ensure your `.env` contains at least:
-
-```bash
-DATABASE_URL='your db url'
-NODE_ENV=development
-PORT=3000
-CORS_ORIGIN=http://qjfit
-VITE_API_URL=
-```
+2. Set `OPENROUTER_API_KEY` in `.env` before starting the API. Set
+   `FRANCE_TRAVAIL_CLIENT_ID` and `FRANCE_TRAVAIL_CLIENT_SECRET` to fetch offers.
+   The example file points Compose to its PostgreSQL and Redis services.
 
 ## Local Domain (`https://qjfit:8443`)
 
@@ -64,8 +58,20 @@ with anything else already bound to the standard ports on your machine.
 ## Run with Docker
 
 ```bash
-docker compose up --build
+docker compose up --build -d --wait
+docker compose run --rm --no-deps api yarn workspace @qjfit/back prisma:migrate:deploy
 ```
+
+`--wait` uses the API's `/health` endpoint to check startup. Use
+`docker compose logs api` to inspect failures. After changing `.env`, use
+`docker compose up -d --wait` to apply the new configuration.
+
+An empty `VITE_API_URL` uses `http://api:3000` in Compose and
+`http://localhost:3000` when Vite runs on the host.
+
+CI builds both development images together. The builds lock their shared Yarn
+cache while installing dependencies. If a build reports `ENOSPC`, inspect cache
+usage with `docker buildx du --verbose --filter type=exec.cachemount`.
 
 Services:
 
@@ -75,6 +81,9 @@ Services:
 - Postgres: `localhost:5432`
 
 ## Run in Workspace Mode
+
+Point `DATABASE_URL` and `REDIS_URL` in `.env` to the published PostgreSQL and
+Redis ports on localhost when the backend runs on the host.
 
 Install dependencies:
 

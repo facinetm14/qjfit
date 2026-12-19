@@ -33,4 +33,12 @@ describe('ResultsPanel matching threshold', () => {
     expect(html).not.toContain(lowScoreMessage);
     expect(html).toContain('Aucune offre envoyée');
   });
+
+  it('offers both publication and collection controls in the current ranking', async () => {
+    const html = await renderResults([90]);
+    expect(html).toContain('Période de collecte');
+    expect(html).toContain('Période de publication');
+    expect(html).toContain('<option value="date">Date de collecte</option>');
+    expect(html).toContain('<option value="publication">Date de publication</option>');
+  });
 });

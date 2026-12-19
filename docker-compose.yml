@@ -29,6 +29,12 @@ services:
       - redis
     ports:
       - "3000:3000"
+    healthcheck:
+      test: ["CMD-SHELL", 'wget -q -O /dev/null "http://127.0.0.1:$${PORT:-3000}/health"']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
     volumes:
       - ./apps/back:/app/apps/back
 
@@ -39,12 +45,14 @@ services:
       target: dev
     env_file:
       - .env
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://api:3000}
     depends_on:
       - api
     ports:
       - "5173:5173"
     volumes:
-      - ./apps/front:/app/apps/front
+      - ./apps/front:/app/apps/front:ro
 
   caddy:
     image: caddy:2.8.4-alpine
