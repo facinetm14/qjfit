@@ -8,7 +8,7 @@ import { TYPES } from "../types.js";
 
 export function bindConnectors(container: Container, config: AppConfig): void {
   // Only an explicitly configured RSS feed is eligible; no default upstream.
-  if (!config.WTTJ_RSS_FEED_URL) return;
+  if (!config.WTTJ_RSS_ENABLED || !config.WTTJ_RSS_FEED_URL) return;
   container.bind<WttjRssConnectorOptions>(TYPES.WttjRssConnectorOptions)
     .toConstantValue({ feedUrl: config.WTTJ_RSS_FEED_URL });
   container.bind(TYPES.FetchSource).to(WttjRssConnector).inSingletonScope();

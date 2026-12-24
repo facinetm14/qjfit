@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue';
 
 type AvailabilityStatus = 'available' | 'reserved' | 'daily-limit' | 'suspended'
-  | 'checking' | 'capacity-unavailable';
+  | 'checking' | 'capacity-unavailable' | 'source-unavailable';
 
 export interface ScoringAvailability {
   readonly status: AvailabilityStatus;
@@ -15,7 +15,7 @@ export interface ScoringAvailability {
 const CHECK_INTERVAL_MS = 30_000;
 const FAILURE_INTERVAL_MS = 60_000;
 const HTTP_TIMEOUT_MS = 5_000;
-const statuses = new Set(['available', 'reserved', 'daily-limit', 'suspended', 'checking', 'capacity-unavailable']);
+const statuses = new Set(['available', 'reserved', 'daily-limit', 'suspended', 'checking', 'capacity-unavailable', 'source-unavailable']);
 
 function parseAvailability(value: unknown): ScoringAvailability | null {
   if (!value || typeof value !== 'object' || !('status' in value)
@@ -23,7 +23,7 @@ function parseAvailability(value: unknown): ScoringAvailability | null {
   const status = value.status as AvailabilityStatus;
   const retryAt = 'retryAt' in value && typeof value.retryAt === 'string'
     && Number.isFinite(Date.parse(value.retryAt)) ? value.retryAt : undefined;
-  if (status !== 'available' && status !== 'checking' && !retryAt) return null;
+  if (status !== 'available' && status !== 'checking' && status !== 'source-unavailable' && !retryAt) return null;
   return {
     status,
     enforced: !('enforced' in value) || value.enforced !== false,
@@ -39,13 +39,13 @@ function unavailable(now: number): ScoringAvailability {
 }
 
 export function canUploadForAvailability(value: ScoringAvailability | null): boolean {
-  return !!value && value.jobSourcesConfigured !== false && (!value.enforced || value.status === 'available' ||
+  return !!value && value.jobSourcesConfigured !== false && value.status !== 'source-unavailable' && (!value.enforced || value.status === 'available' ||
     (value.status === 'checking' && value.probeAvailable === true));
 }
 
 export function scoringAvailabilityMessage(value: ScoringAvailability | null): string | null {
   if (!value) return 'Vérification de la disponibilité de la notation…';
-  if (value.jobSourcesConfigured === false) return 'Aucune source d’offres disponible actuellement. Consultez l’exemple avec un CV fictif.';
+  if (value.jobSourcesConfigured === false || value.status === 'source-unavailable') return 'Aucune source d’offres disponible actuellement. Consultez l’exemple avec un CV fictif.';
   if (!value.enforced || value.status === 'available') return null;
   const paris = value.retryAt
     ? new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' })

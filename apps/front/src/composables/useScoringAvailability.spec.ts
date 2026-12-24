@@ -18,7 +18,7 @@ describe('scoring availability before CV selection', () => {
 
   it('blocks CV upload when no source is configured even if scoring quotas are disabled', async () => {
     vi.useFakeTimers();
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ status: 'available', enforced: false, jobSourcesConfigured: false })));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ status: 'source-unavailable', enforced: false, jobSourcesConfigured: false })));
     const flow = useScoringAvailability();
     flow.start();
     await vi.advanceTimersByTimeAsync(0);

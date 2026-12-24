@@ -20,6 +20,7 @@ function buildConfig(): AppConfig {
     NODE_ENV: "test",
     PORT: 3000,
     CORS_ORIGIN: "http://localhost:5173",
+    WTTJ_RSS_ENABLED: true,
     WTTJ_RSS_FEED_URL: "https://wttj.example/rss",
     SCORING_CANDIDATE_LIMIT: 50,
     SCORING_DECAY_DAYS: 14,
@@ -97,13 +98,13 @@ describe("buildContainer", () => {
       DATABASE_URL: "postgresql://QJFit:password@db:5432/QJFit",
       REDIS_URL: "redis://localhost:6379", PORT: "3000", CORS_ORIGIN: "http://localhost:5173",
       OPENROUTER_API_KEY: "test-key", FRANCE_TRAVAIL_CLIENT_ID: "legacy-id",
-      FRANCE_TRAVAIL_CLIENT_SECRET: "legacy-placeholder", WTTJ_RSS_FEED_URL: "https://wttj.example/rss",
+      FRANCE_TRAVAIL_CLIENT_SECRET: "legacy-placeholder", WTTJ_RSS_ENABLED: "true", WTTJ_RSS_FEED_URL: "https://wttj.example/rss",
     }), buildLogger());
     expect(container.getAll<FetchSourcePort>(TYPES.FetchSource).map(source => source.source)).toEqual(["wttj-rss"]);
   });
 
   it("starts with no live feed configured and keeps its dependency graph resolvable", () => {
-    const container = buildContainer({ ...buildConfig(), WTTJ_RSS_FEED_URL: "" }, buildLogger());
+    const container = buildContainer({ ...buildConfig(), WTTJ_RSS_ENABLED: false }, buildLogger());
     expect(container.isBound(TYPES.FetchSource)).toBe(false);
     expect(container.get(TYPES.ExecuteFetchRunLifecycleUseCase)).toBeInstanceOf(ExecuteFetchRunLifecycleUseCase);
   });

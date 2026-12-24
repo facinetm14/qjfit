@@ -257,6 +257,30 @@ function buildDeps(overrides: {
 }
 
 describe("createApp", () => {
+  incrementalIt("blocks CV parsing and scoring without a configured source, even with unlimited quotas", async () => {
+    const rateLimiter = new FakeRateLimiter();
+    const cvUploadRateLimiter = new FakeCvUploadRateLimiter();
+    const cvTextExtractor = new FakeCvTextExtractor();
+    const scoreMatchCandidates = new FakeScoreMatchCandidates();
+    const inspect = jest.fn(async () => ({ status: "available" as const }));
+    const app = createApp(pino({ enabled: false }), {
+      ...buildDeps({ rateLimiter, cvUploadRateLimiter, cvTextExtractor, scoreMatchCandidates }),
+      scoringAvailability: { inspect },
+      scoringAvailabilityPolicy: { enforced: false, ipQuotaEnabled: false, jobSourcesConfigured: false },
+    });
+    const availability = await request(app).get("/api/scoring/availability");
+    expect(availability.body).toMatchObject({ status: "source-unavailable", jobSourcesConfigured: false });
+    for (const route of ["/api/match/preview", "/api/match"]) {
+      const response = await request(app).post(route).attach("cv", Buffer.from("%PDF-1.4 fixture"), { filename: "fictional.pdf", contentType: "application/pdf" });
+      expect(response.status).toBe(503);
+    }
+    expect(inspect).not.toHaveBeenCalled();
+    expect(cvTextExtractor.calls).toEqual([]);
+    expect(cvUploadRateLimiter.calls).toEqual([]);
+    expect(rateLimiter.calls).toEqual([]);
+    expect(scoreMatchCandidates.calls).toEqual([]);
+  });
+
   maybeIt("returns 200 for health endpoint", async () => {
     const logger = pino({ enabled: false });
     const app = createApp(logger, buildDeps());

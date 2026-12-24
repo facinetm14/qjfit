@@ -12,7 +12,7 @@ export function createScoringAvailabilityRouter(reader: ScoringAvailabilityReade
   router.get("/", async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     if (policy?.jobSourcesConfigured === false) {
-      res.status(200).json({ status: "available", ...policy });
+      res.status(200).json({ status: "source-unavailable", ...policy });
       return;
     }
     let availability: CapacityAvailability;

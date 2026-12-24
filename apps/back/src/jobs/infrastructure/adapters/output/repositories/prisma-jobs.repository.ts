@@ -64,6 +64,21 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
 
   async createIfNotExists(input: NormalizedJobInput): Promise<Job | null> {
     if (input.source === "france-travail") return null;
+    if (input.sourceJobId && knownOfferSource(input.source)) {
+      // A retained provider's native ID can still be attached to a historical
+      // mixed-source row. Do not enrich or detach that quarantined record.
+      const quarantined = await this.prisma.job.findFirst({
+        where: {
+          NOT: RETAINED_JOB,
+          OR: [
+            { source: input.source, sourceJobId: input.sourceJobId },
+            { sourceOccurrences: { some: { source: input.source, sourceOfferId: input.sourceJobId } } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (quarantined) return null;
+    }
     const observedAt = Date.now();
     const observed = selectSalaryEvidence(noSalary, observeSalary(input));
     const existing = await this.findDuplicate(input);
@@ -148,7 +163,7 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
   private async findDuplicate(input: NormalizedJobInput) {
     if (input.sourceJobId && knownOfferSource(input.source)) {
       const known = await this.prisma.jobSourceOccurrence.findUnique({
-        where: { source_sourceOfferId: { source: input.source, sourceOfferId: input.sourceJobId } },
+        where: { source_sourceOfferId: { source: input.source, sourceOfferId: input.sourceJobId }, job: { is: RETAINED_JOB } },
         select: { job: { select: DUPLICATE_JOB } },
       });
       if (known) return known.job;

@@ -2,7 +2,7 @@ import type { MatchedJob } from '../types/job.js';
 
 // One origin-local record. Never put a CV, ticket credentials, or model
 // output in this store; saved cards only need public offer facts and a score.
-export const SAVED_RANKING_KEY = "qjfit.saved-ranking.v1";
+export const SAVED_RANKING_KEY = "qjfit.saved-ranking.v2";
 export const SAVED_RANKING_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_STORAGE_CHARS = 512_000;
 const MAX_OFFERS = 1000;

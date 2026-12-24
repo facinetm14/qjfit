@@ -54,7 +54,8 @@ describe("Prisma offer occurrences", () => {
     } });
     expect((await repository.findMany()).find(job => job.id === historical.id)).toBeUndefined();
     expect((await repository.readAvailability([historical.id], Date.now())).has(historical.id)).toBe(false);
-    expect(await prisma.job.findUnique({ where: { id: historical.id } })).not.toBeNull();
+    expect(await repository.createIfNotExists({ ...mixed, publishedAt: new Date(), description: "Updated WTTJ content" })).toBeNull();
+    expect(await prisma.job.findUnique({ where: { id: historical.id } })).toMatchObject({ description: mixed.description, publishedAt: null });
   });
 
   it("does not claim another source is open without an eligible official link", async () => {

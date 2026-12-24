@@ -53,6 +53,15 @@ describe('loadConfig', () => {
     });
 
     expect(config.WTTJ_RSS_FEED_URL).toBe('');
+    expect(config.WTTJ_RSS_ENABLED).toBe(false);
+  });
+
+  it('does not activate a previously configured feed without the new explicit flag', () => {
+    const env = { DATABASE_URL: 'postgresql://db/qjfit', REDIS_URL: 'redis://localhost:6379', OPENROUTER_API_KEY: 'test-key', PORT: '3000', CORS_ORIGIN: 'http://localhost:5173', WTTJ_RSS_FEED_URL: 'https://wttj.example/rss' };
+    expect(loadConfig(env).WTTJ_RSS_ENABLED).toBe(false);
+    expect(loadConfig({ ...env, WTTJ_RSS_ENABLED: 'true' }).WTTJ_RSS_ENABLED).toBe(true);
+    expect(() => loadConfig({ ...env, WTTJ_RSS_ENABLED: 'true', WTTJ_RSS_FEED_URL: '' })).toThrow('WTTJ_RSS_FEED_URL');
+    expect(() => loadConfig({ ...env, WTTJ_RSS_ENABLED: 'true', WTTJ_RSS_FEED_URL: 'http://wttj.example/rss' })).toThrow('WTTJ_RSS_FEED_URL');
   });
 
   it('defaults SCORING_CANDIDATE_LIMIT to 50 and SCORING_DECAY_DAYS to 14 when unset', () => {

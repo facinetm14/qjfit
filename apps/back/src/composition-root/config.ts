@@ -9,6 +9,7 @@ const envSchema = z.object({
     .default("development"),
   PORT: z.coerce.number().int().positive(),
   CORS_ORIGIN: z.string().url(),
+  WTTJ_RSS_ENABLED: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
   WTTJ_RSS_FEED_URL: z.string().trim().default(""),
   // PRD §3.4: recency tiebreak takes the top N most-recent relevance-filtered
   // jobs as LLM-scoring candidates.
@@ -89,6 +90,14 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     );
   }
 
+  if (parsed.data.WTTJ_RSS_ENABLED) {
+    try {
+      const feed = new URL(parsed.data.WTTJ_RSS_FEED_URL);
+      if (feed.protocol !== "https:" || feed.username || feed.password) throw new Error("Invalid feed");
+    } catch {
+      throw new Error("Invalid environment configuration: WTTJ_RSS_FEED_URL");
+    }
+  }
   resolveScoringCapacitySettings(parsed.data);
   return parsed.data;
 }

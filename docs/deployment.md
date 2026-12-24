@@ -20,7 +20,7 @@ Après un déploiement vérifié par HTTPS, le CD prépare un **brouillon** dans
 
 ## Sources d’offres
 
-France Travail est retiré de la collecte. Les anciennes données et migrations restent intactes mais ne participent plus aux nouvelles analyses. Le CD ne transmet plus les identifiants France Travail. Sans `WTTJ_RSS_FEED_URL` (variable GitHub Actions optionnelle contenant un flux autorisé), aucune collecte réelle n’est effectuée ; l’exemple fictif reste accessible. Ne pas configurer un flux tiers avant d’avoir vérifié les conditions de réutilisation.
+France Travail est retiré de la collecte. Les anciennes données et migrations restent intactes mais ne participent plus aux nouvelles analyses. Le CD ne transmet plus les identifiants France Travail. Sans activation explicite de `WTTJ_RSS_ENABLED=true` (variable GitHub Actions) et secret `WTTJ_RSS_FEED_URL` contenant un flux HTTPS autorisé, aucune collecte réelle n’est effectuée ; l’exemple fictif reste accessible. Ne pas configurer un flux tiers avant d’avoir vérifié les conditions de réutilisation.
 
 ## Vérifications et incident
 
