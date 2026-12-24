@@ -257,6 +257,30 @@ function buildDeps(overrides: {
 }
 
 describe("createApp", () => {
+  incrementalIt("blocks CV parsing and scoring without a configured source, even with unlimited quotas", async () => {
+    const rateLimiter = new FakeRateLimiter();
+    const cvUploadRateLimiter = new FakeCvUploadRateLimiter();
+    const cvTextExtractor = new FakeCvTextExtractor();
+    const scoreMatchCandidates = new FakeScoreMatchCandidates();
+    const inspect = jest.fn(async () => ({ status: "available" as const }));
+    const app = createApp(pino({ enabled: false }), {
+      ...buildDeps({ rateLimiter, cvUploadRateLimiter, cvTextExtractor, scoreMatchCandidates }),
+      scoringAvailability: { inspect },
+      scoringAvailabilityPolicy: { enforced: false, ipQuotaEnabled: false, jobSourcesConfigured: false },
+    });
+    const availability = await request(app).get("/api/scoring/availability");
+    expect(availability.body).toMatchObject({ status: "source-unavailable", jobSourcesConfigured: false });
+    for (const route of ["/api/match/preview", "/api/match"]) {
+      const response = await request(app).post(route).attach("cv", Buffer.from("%PDF-1.4 fixture"), { filename: "fictional.pdf", contentType: "application/pdf" });
+      expect(response.status).toBe(503);
+    }
+    expect(inspect).not.toHaveBeenCalled();
+    expect(cvTextExtractor.calls).toEqual([]);
+    expect(cvUploadRateLimiter.calls).toEqual([]);
+    expect(rateLimiter.calls).toEqual([]);
+    expect(scoreMatchCandidates.calls).toEqual([]);
+  });
+
   maybeIt("returns 200 for health endpoint", async () => {
     const logger = pino({ enabled: false });
     const app = createApp(logger, buildDeps());
@@ -584,7 +608,7 @@ describe("createApp", () => {
         const data = await submitRole("Data Engineer");
         const expectedRoles = ["Backend Engineer", "Data Engineer"];
         expect(ensureFreshJobPool.calls.map(call => call.querySignature)).toEqual([
-          "title:backend-engineer", "title:data-engineer",
+          "sources-v2:title:backend-engineer", "sources-v2:title:data-engineer",
         ]);
         expect(ensureFreshJobPool.calls.map(call => call.query.targetRole)).toEqual(expectedRoles);
         expect(input.mock.calls.map(([call]) => call.cvContext.targetRole)).toEqual(expectedRoles);
@@ -672,8 +696,8 @@ describe("createApp", () => {
     });
 
     maybeIt.each([
-      { preference: "", location: null, signature: "title:backend-developer", eligible: ["paris", "lyon"] },
-      { preference: "Mobilité : Lyon", location: "Lyon", signature: "title:backend-developer|mobility:lyon", eligible: ["lyon"] },
+      { preference: "", location: null, signature: "sources-v2:title:backend-developer", eligible: ["paris", "lyon"] },
+      { preference: "Mobilité : Lyon", location: "Lyon", signature: "sources-v2:title:backend-developer|mobility:lyon", eligible: ["lyon"] },
     ])("uses the visible CV for matching with mobility $location", async ({ preference, location, signature, eligible }) => {
       const jobs = ["Paris", "Lyon"].map((city) =>
         buildJob({ id: city.toLowerCase(), title: "Backend Developer", location: city, description: "Build and maintain APIs." }),

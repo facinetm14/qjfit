@@ -20,13 +20,7 @@ function buildConfig(): AppConfig {
     NODE_ENV: "test",
     PORT: 3000,
     CORS_ORIGIN: "http://localhost:5173",
-    FRANCE_TRAVAIL_BASE_URL: "https://api.francetravail.io/partenaire/offresdemploi/v2",
-    FRANCE_TRAVAIL_AUTH_URL:
-      "https://entreprise.francetravail.fr/connexion/oauth2/access_token?realm=/partenaire",
-    FRANCE_TRAVAIL_SCOPE: "api_offresdemploiv2 o2dsoffre",
-    FRANCE_TRAVAIL_CLIENT_ID: "client-id",
-    FRANCE_TRAVAIL_CLIENT_SECRET: "client-secret",
-    FRANCE_TRAVAIL_PAGE_SIZE: 150,
+    WTTJ_RSS_ENABLED: true,
     WTTJ_RSS_FEED_URL: "https://wttj.example/rss",
     SCORING_CANDIDATE_LIMIT: 50,
     SCORING_DECAY_DAYS: 14,
@@ -70,7 +64,7 @@ describe("buildContainer", () => {
       remotePolicy: "Full",
       description: "Build APIs using TypeScript.",
       url: `https://example.com/job-${index}`,
-      source: "france-travail",
+      source: "wttj-rss",
       sourceJobId: `FT-${index}`,
       dedupKey: `dedup-${index}`,
       fetchedAt: new Date(Date.UTC(2026, 6, 1, 0, index)),
@@ -99,6 +93,22 @@ describe("buildContainer", () => {
     expect(scoreBatch.mock.calls[0]?.[1]).toEqual([...jobs].reverse().slice(0, 50));
   });
 
+  it("never binds France Travail even when legacy credentials are present", () => {
+    const container = buildContainer(loadConfig({
+      DATABASE_URL: "postgresql://QJFit:password@db:5432/QJFit",
+      REDIS_URL: "redis://localhost:6379", PORT: "3000", CORS_ORIGIN: "http://localhost:5173",
+      OPENROUTER_API_KEY: "test-key", FRANCE_TRAVAIL_CLIENT_ID: "legacy-id",
+      FRANCE_TRAVAIL_CLIENT_SECRET: "legacy-placeholder", WTTJ_RSS_ENABLED: "true", WTTJ_RSS_FEED_URL: "https://wttj.example/rss",
+    }), buildLogger());
+    expect(container.getAll<FetchSourcePort>(TYPES.FetchSource).map(source => source.source)).toEqual(["wttj-rss"]);
+  });
+
+  it("starts with no live feed configured and keeps its dependency graph resolvable", () => {
+    const container = buildContainer({ ...buildConfig(), WTTJ_RSS_ENABLED: false }, buildLogger());
+    expect(container.isBound(TYPES.FetchSource)).toBe(false);
+    expect(container.get(TYPES.ExecuteFetchRunLifecycleUseCase)).toBeInstanceOf(ExecuteFetchRunLifecycleUseCase);
+  });
+
   it("wires the fetch-run scheduler with its full dependency graph", () => {
     const container = buildContainer(buildConfig(), buildLogger());
 
@@ -108,8 +118,6 @@ describe("buildContainer", () => {
     expect(
       container.get(TYPES.ExecuteFetchRunLifecycleUseCase),
     ).toBeInstanceOf(ExecuteFetchRunLifecycleUseCase);
-    // WTTJ is commented out in bind-connectors.ts until there's a feed to
-    // test against — bump this back to 2 once it's re-enabled.
     expect(container.getAll<FetchSourcePort>(TYPES.FetchSource)).toHaveLength(
       1,
     );

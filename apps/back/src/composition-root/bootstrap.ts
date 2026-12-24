@@ -30,7 +30,7 @@ export function bootstrap(deps: CreateSchedulerFromEnvDeps = {}): void {
   const rankingRevision = ["openrouter/free", "openrouter/auto"].includes(config.OPENROUTER_MODEL)
     ? undefined
     : createHash("sha256").update(JSON.stringify([
-      "qjfit-ranking-contract-2", config.OPENROUTER_MODEL, config.OPENROUTER_BASE_URL,
+      "qjfit-ranking-contract-3", config.OPENROUTER_MODEL, config.OPENROUTER_BASE_URL,
       config.SCORING_CANDIDATE_LIMIT, config.SCORING_DECAY_DAYS, config.ROLE_SIMILARITY_THRESHOLD,
       config.SCORING_BATCH_SIZE, config.SCORING_SINGLE_BATCH,
     ])).digest("hex");
@@ -41,6 +41,7 @@ export function bootstrap(deps: CreateSchedulerFromEnvDeps = {}): void {
     scoringAvailabilityPolicy: {
       enforced: scoringCapacityIsEnforced(config),
       ipQuotaEnabled: scoringIpQuotaIsEnabled(config),
+      jobSourcesConfigured: container.isBound(TYPES.FetchSource),
     },
     createMatchRequestUseCase: container.get<CreateMatchRequestUseCase>(
       TYPES.CreateMatchRequestUseCase,

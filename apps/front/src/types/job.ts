@@ -18,7 +18,7 @@ export type ScoreTier = "high" | "mid" | "low";
 // `daysAgo` (see map-scored-job.ts), never triggers a new fetch.
 export type RecencyWindow = "all" | "24h" | "3d" | "7d" | "14d";
 
-export const ALL_SOURCES: readonly JobSource[] = ["france-travail", "wttj-rss"];
+export const ALL_SOURCES: readonly JobSource[] = ["wttj-rss"];
 export const ALL_CONTRACTS: readonly ContractType[] = [
   "CDI",
   "CDD",

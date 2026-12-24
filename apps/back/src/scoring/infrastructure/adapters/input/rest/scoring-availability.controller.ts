@@ -4,12 +4,17 @@ import type { CapacityAvailability, ScoringAvailabilityReader } from "../../../.
 export interface ScoringAvailabilityPolicy {
   readonly enforced: boolean;
   readonly ipQuotaEnabled: boolean;
+  readonly jobSourcesConfigured?: boolean;
 }
 
 export function createScoringAvailabilityRouter(reader: ScoringAvailabilityReader, policy?: ScoringAvailabilityPolicy): Router {
   const router = Router();
   router.get("/", async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
+    if (policy?.jobSourcesConfigured === false) {
+      res.status(200).json({ status: "source-unavailable", ...policy });
+      return;
+    }
     let availability: CapacityAvailability;
     try {
       availability = await reader.inspect();

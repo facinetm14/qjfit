@@ -20,7 +20,7 @@ function evaluatedOffers(count: number): readonly ApiScoredJob[] {
       remotePolicy: 'Full',
       description: 'Full description',
       url: `https://example.com/${index}`,
-      source: 'france-travail',
+      source: 'wttj-rss',
       sourceJobId: null,
       dedupKey: `key-${index}`,
       fetchedAt: createdAt

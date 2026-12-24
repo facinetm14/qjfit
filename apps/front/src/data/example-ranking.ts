@@ -2,7 +2,7 @@ import type { MatchedJob } from '../types/job.js';
 
 export const EXAMPLE_CV = 'Développeuse backend à Nantes. Trois ans de développement en Python. Maintenance d’une API Django. Optimisation de requêtes PostgreSQL.';
 
-const shared = { source: 'france-travail', full: '', url: '' } as const;
+const shared = { source: 'wttj-rss', full: '', url: '' } as const;
 
 export const EXAMPLE_RANKING: readonly MatchedJob[] = [
   {

@@ -86,13 +86,13 @@ jobs:
           CORS_ORIGIN: ${{ secrets.CORS_ORIGIN }}
           VITE_API_URL: ${{ secrets.VITE_API_URL }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          FRANCE_TRAVAIL_CLIENT_ID: ${{ secrets.FRANCE_TRAVAIL_CLIENT_ID }}
-          FRANCE_TRAVAIL_CLIENT_SECRET: ${{ secrets.FRANCE_TRAVAIL_CLIENT_SECRET }}
+          WTTJ_RSS_ENABLED: ${{ vars.WTTJ_RSS_ENABLED }}
+          WTTJ_RSS_FEED_URL: ${{ secrets.WTTJ_RSS_FEED_URL }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
-          envs: DEPLOY_PATH,GITHUB_SHA,RELEASE_RUN_ID,RELEASE_RUN_ATTEMPT,DATABASE_URL,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,APP_PORT,CORS_ORIGIN,VITE_API_URL,OPENROUTER_API_KEY,FRANCE_TRAVAIL_CLIENT_ID,FRANCE_TRAVAIL_CLIENT_SECRET
+          envs: DEPLOY_PATH,GITHUB_SHA,RELEASE_RUN_ID,RELEASE_RUN_ATTEMPT,DATABASE_URL,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,APP_PORT,CORS_ORIGIN,VITE_API_URL,OPENROUTER_API_KEY,WTTJ_RSS_ENABLED,WTTJ_RSS_FEED_URL
           script: |
             set -eu
             cd "${DEPLOY_PATH:?Configure VPS_DEPLOY_PATH}"
@@ -107,8 +107,6 @@ jobs:
             fi
             : "${CORS_ORIGIN:?Configure the CORS_ORIGIN GitHub Actions secret}"
             : "${OPENROUTER_API_KEY:?Configure the OPENROUTER_API_KEY GitHub Actions secret}"
-            : "${FRANCE_TRAVAIL_CLIENT_ID:?Configure the FRANCE_TRAVAIL_CLIENT_ID GitHub Actions secret}"
-            : "${FRANCE_TRAVAIL_CLIENT_SECRET:?Configure the FRANCE_TRAVAIL_CLIENT_SECRET GitHub Actions secret}"
             umask 077
             release_dir=".releases/${RELEASE_RUN_ID:?}-${RELEASE_RUN_ATTEMPT:?}"
             test -f "$release_dir/docker-compose.prod.yml"
@@ -124,8 +122,8 @@ jobs:
             CORS_ORIGIN=$CORS_ORIGIN
             VITE_API_URL=$VITE_API_URL
             OPENROUTER_API_KEY=$OPENROUTER_API_KEY
-            FRANCE_TRAVAIL_CLIENT_ID=$FRANCE_TRAVAIL_CLIENT_ID
-            FRANCE_TRAVAIL_CLIENT_SECRET=$FRANCE_TRAVAIL_CLIENT_SECRET
+            WTTJ_RSS_ENABLED=${WTTJ_RSS_ENABLED:-false}
+            WTTJ_RSS_FEED_URL=$WTTJ_RSS_FEED_URL
             ENVEOF
             # Preflight the new files without replacing the active deployment's configuration.
             docker compose -p qjfit-release-preflight -f "$release_dir/docker-compose.prod.yml" config --quiet

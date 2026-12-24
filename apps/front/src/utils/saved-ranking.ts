@@ -2,7 +2,7 @@ import type { MatchedJob } from '../types/job.js';
 
 // One origin-local record. Never put a CV, ticket credentials, or model
 // output in this store; saved cards only need public offer facts and a score.
-export const SAVED_RANKING_KEY = "qjfit.saved-ranking.v1";
+export const SAVED_RANKING_KEY = "qjfit.saved-ranking.v2";
 export const SAVED_RANKING_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_STORAGE_CHARS = 512_000;
 const MAX_OFFERS = 1000;
@@ -154,7 +154,14 @@ export function readRanking(storage: StorageAccess, now = Date.now()): SavedRank
     const data = record(parsed);
     const savedAt = data?.version === 1 ? canonicalDate(data.savedAt) : null;
     const valid = savedAt ? snapshot(data, Date.parse(savedAt), now, true) : null;
-    if (valid) return valid;
+    if (valid) {
+      const offers = valid.offers.filter(offer => offer.source !== "france-travail");
+      if (offers.length === valid.offers.length) return valid;
+      if (!offers.length) return null;
+      // Do not renew TTL or transform the historical record in storage. Old
+      // incremental digests no longer describe the active candidate set.
+      return { version: 1, savedAt: valid.savedAt, analysedAt: valid.analysedAt, offers };
+    }
   } catch {
     // Invalid/unavailable storage must not block a fresh analysis.
   }
@@ -177,6 +184,7 @@ export function projectRankingOffers(jobs: readonly MatchedJob[]): SavedRankingO
     (b.rankingScore ?? b.score) - (a.rankingScore ?? a.score) || b.score - a.score,
   );
   for (const job of sorted) {
+    if (job.source === "france-travail") continue;
     const version = "conditionsVersion" in job ? job.conditionsVersion : undefined;
     const projected = projectOffer({
       offerId: job.id, source: job.source, title: job.title, company: job.company,

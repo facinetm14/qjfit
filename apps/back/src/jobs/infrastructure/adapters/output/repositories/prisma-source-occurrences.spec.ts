@@ -28,40 +28,34 @@ describe("Prisma offer occurrences", () => {
     };
   }
 
-  it("keeps both source links, uses the still-open source, and excludes only a confirmed closure of every source", async () => {
+  it("quarantines France Travail and mixed-source history without deleting it", async () => {
     const publicId = randomUUID();
     const ft = posting(publicId);
+    // Seed historical rows directly; a withdrawn source cannot enter the live connector path.
+    const historical = await prisma.job.create({ data: ft });
+    await prisma.jobSourceOccurrence.create({ data: { jobId: historical.id, source: "france-travail", sourceOfferId: publicId, evidence: "LISTING_PRESENT", observedAt: new Date(), publicUrl: "https://candidat.francetravail.fr/offres/recherche/detail/ABC123" } });
+    expect((await repository.findMany()).find(job => job.id === historical.id)).toBeUndefined();
+    expect((await repository.readAvailability([historical.id], Date.now())).has(historical.id)).toBe(false);
     const wttj = { ...ft, source: "wttj-rss", sourceJobId: "wttj-" + publicId };
-    const created = await repository.createIfNotExists(ft);
+    const created = await repository.createIfNotExists(wttj);
     expect(created).not.toBeNull();
-    const jobId = created!.id;
-    expect(await repository.createIfNotExists(wttj)).toBeNull();
+    expect((await repository.findMany()).find(job => job.id === created!.id)).toMatchObject({source: "wttj-rss"});
+    expect((await repository.readAvailability([created!.id], Date.now())).get(created!.id)).toMatchObject({status: "active", source: "wttj-rss"});
+    expect(await prisma.job.findUnique({ where: { id: historical.id } })).not.toBeNull();
+  });
 
-    const aliases = await prisma.jobSourceOccurrence.findMany({ where: { jobId }, orderBy: { source: "asc" } });
-    expect(aliases).toMatchObject([
-      { source: "france-travail", sourceOfferId: ft.sourceJobId, evidence: "LISTING_PRESENT" },
-      { source: "wttj-rss", sourceOfferId: wttj.sourceJobId, evidence: "LISTING_PRESENT" },
-    ]);
-    // Once linked, a later title change must not create another canonical row.
-    expect(await repository.createIfNotExists({ ...wttj, title: "Backend confirmé", dedupKey: "new" + publicId })).toBeNull();
-
-    await repository.recordSourceObservation({
-      kind: "provider-confirmed-closed", jobId, source: "france-travail",
-      sourceOfferId: ft.sourceJobId!, observedAt: Date.now(), publicUrl: null,
-    });
-    await repository.recordSourceObservation({ kind: "not-observed" });
-    expect((await repository.readAvailability([jobId], Date.now())).get(jobId)).toMatchObject({
-      status: "active", source: "wttj-rss", url: wttj.url,
-    });
-
-    await repository.recordSourceObservation({
-      kind: "provider-confirmed-closed", jobId, source: "wttj-rss",
-      sourceOfferId: wttj.sourceJobId!, observedAt: Date.now(), publicUrl: null,
-    });
-    expect((await repository.readAvailability([jobId], Date.now())).get(jobId)).toEqual({ status: "closed" });
-    const stillInPool = (await repository.findMany()).find((job) => job.id === jobId);
-    expect(stillInPool?.availability).toEqual({ status: "closed" });
-    expect(matchesSearchCriteria(stillInPool!, {}, new Date())).toBe(false);
+  it("excludes a retained-source canonical row that has mixed withdrawn provenance", async () => {
+    const publicId = randomUUID();
+    const mixed = { ...posting(publicId), source: "wttj-rss" };
+    const historical = await prisma.job.create({ data: mixed });
+    await prisma.jobSourceOccurrence.create({ data: {
+      jobId: historical.id, source: "france-travail", sourceOfferId: publicId,
+      evidence: "LISTING_PRESENT", observedAt: new Date(),
+    } });
+    expect((await repository.findMany()).find(job => job.id === historical.id)).toBeUndefined();
+    expect((await repository.readAvailability([historical.id], Date.now())).has(historical.id)).toBe(false);
+    expect(await repository.createIfNotExists({ ...mixed, publishedAt: new Date(), description: "Updated WTTJ content" })).toBeNull();
+    expect(await prisma.job.findUnique({ where: { id: historical.id } })).toMatchObject({ description: mixed.description, publishedAt: null });
   });
 
   it("does not claim another source is open without an eligible official link", async () => {

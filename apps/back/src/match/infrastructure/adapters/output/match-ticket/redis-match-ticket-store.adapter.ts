@@ -12,11 +12,11 @@ import {
 import { TYPES } from "@composition-root/container/types.js";
 
 function buildKey(id: string): string {
-  return `match-ticket:${id}`;
+  return `match-ticket:v2:${id}`;
 }
 
 function buildClaimKey(requestId: string): string {
-  return `match-claim:${requestId}`;
+  return `match-claim:v2:${requestId}`;
 }
 
 @injectable()

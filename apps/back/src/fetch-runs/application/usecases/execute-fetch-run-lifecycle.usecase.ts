@@ -1,4 +1,4 @@
-import { inject, injectable, multiInject } from "inversify";
+import { inject, injectable, multiInject, optional } from "inversify";
 import type { FetchLogsRepositoryPort } from "../ports/fetch-logs-repository.port.js";
 import type { FetchRunsRepositoryPort } from "../ports/fetch-runs-repository.port.js";
 import type { FetchSourcePort, FetchSourceQuery } from "../ports/fetch-source.port.js";
@@ -30,8 +30,8 @@ export class ExecuteFetchRunLifecycleUseCase
     private readonly fetchRunsRepository: FetchRunsRepositoryPort,
     @inject(PORT_TYPES.FetchLogsRepository)
     private readonly fetchLogsRepository: FetchLogsRepositoryPort,
-    @multiInject(PORT_TYPES.FetchSource)
-    private readonly fetchSources: readonly FetchSourcePort[],
+    @multiInject(PORT_TYPES.FetchSource) @optional()
+    private readonly fetchSources: readonly FetchSourcePort[] = [],
     @inject(PORT_TYPES.NormalizeAndPersistJobsUseCase)
     private readonly normalizeAndPersistJobsService: NormalizeAndPersistJobsPort,
     @inject(PORT_TYPES.Logger)
@@ -52,7 +52,9 @@ export class ExecuteFetchRunLifecycleUseCase
       if (succeededCount === 0) {
         this.logger.error(
           { runId },
-          "All fetch sources failed; marking run as failed",
+          this.fetchSources.length === 0
+            ? "No job source is configured; marking run as failed"
+            : "All fetch sources failed; marking run as failed",
         );
         return await this.fetchRunsRepository.markFailed(runId, endedAt);
       }

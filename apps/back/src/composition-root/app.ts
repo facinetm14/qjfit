@@ -59,6 +59,10 @@ export function createApp(logger: Logger, deps: AppDependencies) {
   if (deps.offerAvailability) {
     app.use('/api/jobs/availability', createOfferAvailabilityRouter(deps.offerAvailability));
   }
+  if (deps.scoringAvailabilityPolicy?.jobSourcesConfigured === false) {
+    app.post('/api/match/preview', (_req, res) => res.status(503).json({ error: "Aucune source d’offres disponible actuellement." }));
+    app.post('/api/match', (_req, res) => res.status(503).json({ error: "Aucune source d’offres disponible actuellement." }));
+  }
   app.use('/api/match', createMatchRouter(deps));
 
   return app;

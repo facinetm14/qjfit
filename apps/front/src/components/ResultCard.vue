@@ -9,7 +9,7 @@
     </summary>
     <div class="explain">
       <div class="meta">
-        {{ sourceLabel(job.source) }} ·
+        {{ example ? 'Offre fictive' : sourceLabel(job.source) }} ·
         <template v-if="publicationDate">
           Publiée le <time :datetime="job.publishedAt">{{ publicationDate }}</time>
         </template>
