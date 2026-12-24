@@ -7,7 +7,7 @@
 
 ## Project overview
 
-QJFit is a stateless, no-signup web application. Job offers are aggregated into a shared pool, refreshed on demand from inside a match request, scoped and gated by the visitor's CV — **France Travail is the only active connector today.** A **Welcome to the Jungle RSS connector is implemented** (`wttj-rss.connector.ts`) but not yet wired into the container (`bind-connectors.ts` has it commented out, pending a real feed URL to test against). Adzuna, JSearch, and HelloWork are planned v1 sources not yet built (PRD §3.2). A visitor uploads a CV and gets it scored against the current pool using an LLM, with results shown in a Vue.js results view. There are no accounts, no sessions, and nothing is persisted beyond the shared job pool itself — see `docs/prd/prd-v1.md` (v3.0), `docs/adr/0015-anonymous-stateless-mvp.md` (the product pivot), `docs/adr/0016-anonymous-stateless-schema-and-runtime-migration.md` (the concrete schema/route/Redis migration), `docs/adr/0021-cv-scoped-on-demand-job-fetching.md` (replacing the cron-driven refresh with per-query-signature on-demand fetching), and `docs/adr/0022-domain-first-backend-restructure.md` (the backend's domain-first directory layout) for the model.
+QJFit is a stateless, no-signup web application. Job offers are aggregated into a shared pool, refreshed on demand from inside a match request, scoped and gated by the visitor's CV — **France Travail has been withdrawn; its historical records are quarantined.** The **Welcome to the Jungle RSS connector** (`wttj-rss.connector.ts`) is only bound when `WTTJ_RSS_FEED_URL` is explicitly configured with an authorised feed. Without a feed, live collection is unavailable.  Adzuna, JSearch, and HelloWork are planned v1 sources not yet built (PRD §3.2). A visitor uploads a CV and gets it scored against the current pool using an LLM, with results shown in a Vue.js results view. There are no accounts, no sessions, and nothing is persisted beyond the shared job pool itself — see `docs/prd/prd-v1.md` (v3.0), `docs/adr/0015-anonymous-stateless-mvp.md` (the product pivot), `docs/adr/0016-anonymous-stateless-schema-and-runtime-migration.md` (the concrete schema/route/Redis migration), `docs/adr/0021-cv-scoped-on-demand-job-fetching.md` (replacing the cron-driven refresh with per-query-signature on-demand fetching), and `docs/adr/0022-domain-first-backend-restructure.md` (the backend's domain-first directory layout) for the model.
 
 **ADR 0016 migration status.** The pre-pivot surface it supersedes (`GET/PUT /api/profile`, `POST /api/fetch`, the `Profile`/`Score` Prisma models, `Job.status`/`JobStatus`) is fully deleted. §3's cron-driven job pool refresh is superseded by ADR 0021: `EnsureFreshJobPoolForSignatureUseCase` (`fetch-runs/application/usecases/`) is invoked from inside `CreateMatchRequestUseCase`'s fire-and-forget pipeline, scoped by a query signature (`fetch-runs/domain/query-signature.ts`) derived from the CV's title/mobility/experience-band/contract-type. It checks freshness cache-aside (Redis first, falling back to and repopulating from `FetchRun.querySignature`), takes a short-lived Redis lock before fetching (`fetch-lock.port.ts`/`redis-fetch-lock.adapter.ts`), and triggers `ExecuteFetchRunLifecycleUseCase` only when needed — no route triggers a fetch, and there is no timer. A manual/ops trigger is still available as a CLI script: `yarn run-jobs` (`apps/back/src/composition-root/run-jobs-cli.ts`/`run-jobs.ts`), which calls the same `FetchRunScheduler.triggerRun()` seam (unscoped, for ops use). `POST /api/match` and `GET /api/match/:id` (§4) are implemented — `match/infrastructure/adapters/input/rest/match.controller.ts`, backed by the Redis rate limiter and Redis match-ticket store — and the frontend (`apps/front/src/composables/useMatchFlow.ts`) already calls them for real, no mock data in the request path. **Still outstanding: `GET /api/jobs` and `GET /api/runs`.**
 
@@ -78,13 +78,6 @@ PORT=3000
 CORS_ORIGIN=http://localhost:5173
 
 VITE_API_URL=http://localhost:3000
-
-FRANCE_TRAVAIL_BASE_URL=https://api.francetravail.io/partenaire/offresdemploi/v2
-FRANCE_TRAVAIL_AUTH_URL=https://entreprise.francetravail.fr/connexion/oauth2/access_token?realm=/partenaire
-FRANCE_TRAVAIL_SCOPE=api_offresdemploiv2 o2dsoffre
-FRANCE_TRAVAIL_CLIENT_ID=
-FRANCE_TRAVAIL_CLIENT_SECRET=
-FRANCE_TRAVAIL_PAGE_SIZE=150
 
 WTTJ_RSS_FEED_URL=
 

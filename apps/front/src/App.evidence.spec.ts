@@ -10,7 +10,7 @@ const now = new Date('2026-12-01T10:00:00Z');
 const offer: ApiScoredJob = {
   job: {
     id: 'offer', title: 'Backend Engineer', company: 'Acme', location: 'Paris',
-    contractType: 'CDI', remotePolicy: 'Hybrid', source: 'france-travail',
+    contractType: 'CDI', remotePolicy: 'Hybrid', source: 'wttj-rss',
     sourceJobId: null, dedupKey: 'key-1', fetchedAt: now.toISOString(),
     description: 'Offer description', url: 'https://example.com/job'
   },

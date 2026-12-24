@@ -9,6 +9,7 @@ export interface ScoringAvailability {
   readonly probeAvailable?: boolean;
   readonly enforced: boolean;
   readonly ipQuotaEnabled?: boolean;
+  readonly jobSourcesConfigured?: boolean;
 }
 
 const CHECK_INTERVAL_MS = 30_000;
@@ -28,6 +29,7 @@ function parseAvailability(value: unknown): ScoringAvailability | null {
     enforced: !('enforced' in value) || value.enforced !== false,
     ...(retryAt ? { retryAt } : {}),
     ...('probeAvailable' in value && typeof value.probeAvailable === 'boolean' ? { probeAvailable: value.probeAvailable } : {}),
+    ...('jobSourcesConfigured' in value && typeof value.jobSourcesConfigured === 'boolean' ? { jobSourcesConfigured: value.jobSourcesConfigured } : {}),
     ...('ipQuotaEnabled' in value && typeof value.ipQuotaEnabled === 'boolean' ? { ipQuotaEnabled: value.ipQuotaEnabled } : {})
   };
 }
@@ -37,12 +39,13 @@ function unavailable(now: number): ScoringAvailability {
 }
 
 export function canUploadForAvailability(value: ScoringAvailability | null): boolean {
-  return !!value && (!value.enforced || value.status === 'available' ||
+  return !!value && value.jobSourcesConfigured !== false && (!value.enforced || value.status === 'available' ||
     (value.status === 'checking' && value.probeAvailable === true));
 }
 
 export function scoringAvailabilityMessage(value: ScoringAvailability | null): string | null {
   if (!value) return 'Vérification de la disponibilité de la notation…';
+  if (value.jobSourcesConfigured === false) return 'Aucune source d’offres disponible actuellement. Consultez l’exemple avec un CV fictif.';
   if (!value.enforced || value.status === 'available') return null;
   const paris = value.retryAt
     ? new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' })

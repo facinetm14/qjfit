@@ -61,7 +61,7 @@ describe("RedisMatchTicketStoreAdapter (integration)", () => {
 
   function newTicketId(): string {
     const id = randomUUID();
-    keysToClean.push(`match-ticket:${id}`);
+    keysToClean.push(`match-ticket:v2:${id}`);
     return id;
   }
 
@@ -76,14 +76,14 @@ describe("RedisMatchTicketStoreAdapter (integration)", () => {
       status: "pending",
       createdAt,
     });
-    const ttl = await redis.pttl(`match-ticket:${id}`);
+    const ttl = await redis.pttl(`match-ticket:v2:${id}`);
     expect(ttl).toBeGreaterThan(0);
     expect(ttl).toBeLessThanOrEqual(MATCH_TICKET_TTL_MS);
   });
 
   it("atomically exposes one pending ticket and rejects conflicting payloads", async () => {
     const requestId = randomUUID();
-    keysToClean.push(`match-claim:${requestId}`);
+    keysToClean.push(`match-claim:v2:${requestId}`);
     const first = newTicketId();
     const second = newTicketId();
     const createdAt = new Date();
@@ -98,7 +98,7 @@ describe("RedisMatchTicketStoreAdapter (integration)", () => {
     expect(winners).toContainEqual({ kind: "replay", ticketId: winner.ticketId });
     expect(await adapter.get(winner.ticketId)).toEqual({ id: winner.ticketId, status: "pending", createdAt });
     expect(await adapter.claimRequest(requestId, second, "different", createdAt)).toEqual({ kind: "conflict" });
-    expect(await redis.pttl(`match-claim:${requestId}`)).toBeGreaterThan(0);
+    expect(await redis.pttl(`match-claim:v2:${requestId}`)).toBeGreaterThan(0);
     await adapter.markCompleted(winner.ticketId, { results: [], report: { eligible: 0, sent: 0, evaluated: 0 } });
     await adapter.discardClaim(requestId, winner.ticketId, "fingerprint", createdAt);
     expect(await adapter.get(winner.ticketId)).toMatchObject({ status: "completed" });

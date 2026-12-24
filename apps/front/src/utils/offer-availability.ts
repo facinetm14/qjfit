@@ -11,10 +11,7 @@ export function officialOfferLink(source: OfferSource, value: string): string | 
   try {
     const url = new URL(value);
     if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
-    const valid = source === 'france-travail'
-      ? ['francetravail.fr', 'candidat.francetravail.fr'].includes(url.hostname) &&
-        /^\/offres\/recherche\/detail\/[a-z\d-]+\/?$/iu.test(url.pathname)
-      : source === 'wttj-rss' && ['welcometothejungle.com', 'www.welcometothejungle.com'].includes(url.hostname) &&
+    const valid = source === 'wttj-rss' && ['welcometothejungle.com', 'www.welcometothejungle.com'].includes(url.hostname) &&
         /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?companies\/[a-z\d_-]+\/jobs\/[a-z\d_-]+\/?$/iu.test(url.pathname);
     if (!valid) return null;
     url.search = '';
@@ -40,7 +37,7 @@ export function readAvailability(payload: unknown, requested: readonly string[])
     const { id, status, source, url } = raw as Record<string, unknown>;
     if (typeof id !== 'string' || !allowed.has(id) || byId.has(id)) continue;
     if (status === 'closed') byId.set(id, { status });
-    else if (status === 'active' && (source === 'france-travail' || source === 'wttj-rss') && typeof url === 'string') {
+    else if (status === 'active' && source === 'wttj-rss' && typeof url === 'string') {
       const safe = officialOfferLink(source, url);
       byId.set(id, safe ? { status, source, url: safe } : { status: 'unverified' });
     } else byId.set(id, { status: 'unverified' });

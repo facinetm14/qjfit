@@ -20,6 +20,13 @@ function isUniqueConstraintViolation(error: unknown): boolean {
 }
 
 
+// Source occurrences may have enriched a job with data from the withdrawn
+// provider. Quarantine those records (without deleting data or history).
+const RETAINED_JOB = {
+  source: { not: "france-travail" },
+  sourceOccurrences: { none: { source: "france-travail" } },
+} satisfies Prisma.JobWhereInput;
+
 const DUPLICATE_JOB = {
   id: true, description: true, source: true, sourceJobId: true,
   url: true, publishedAt: true, contractType: true,
@@ -56,6 +63,7 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
   constructor(@inject(TYPES.PrismaClient) private readonly prisma: PrismaClient) {}
 
   async createIfNotExists(input: NormalizedJobInput): Promise<Job | null> {
+    if (input.source === "france-travail") return null;
     const observedAt = Date.now();
     const observed = selectSalaryEvidence(noSalary, observeSalary(input));
     const existing = await this.findDuplicate(input);
@@ -104,7 +112,7 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
   }
 
   async findMany(): Promise<readonly Job[]> {
-    const records = await this.prisma.job.findMany({ include: { sourceOccurrences: true } });
+    const records = await this.prisma.job.findMany({ where: RETAINED_JOB, include: { sourceOccurrences: true } });
     const now = Date.now();
     return records.map((row) => {
       const job = toDomainJob(row);
@@ -114,12 +122,13 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
   }
 
   async recordSourceObservation(observation: OccurrenceObservation): Promise<void> {
+    if (observation.kind !== "not-observed" && observation.source === "france-travail") return;
     await persistSourceOccurrence(this.prisma, observation);
   }
 
   async readAvailability(jobIds: readonly string[], now: number): Promise<ReadonlyMap<string, OfferAvailability>> {
     const jobs = await this.prisma.job.findMany({
-      where: { id: { in: [...new Set(jobIds)] } },
+      where: { ...RETAINED_JOB, id: { in: [...new Set(jobIds)] } },
       select: { id: true, sourceOccurrences: true },
     });
     return new Map(jobs.map((job) => [
@@ -131,14 +140,8 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
   private async recordListing(jobId: string, input: NormalizedJobInput, observedAt: number): Promise<void> {
     const { source, sourceJobId } = input;
     if (!sourceJobId || !knownOfferSource(source)) return;
-    // France Travail's listing is keyed by its native ID. The original
-    // application URL may point to a publisher outside France Travail.
-    const franceTravailId = /^[a-z\d-]{4,80}$/iu.test(sourceJobId);
-    const publicUrl = source === "france-travail"
-      ? franceTravailId ? "https://candidat.francetravail.fr/offres/recherche/detail/" + sourceJobId : null
-      : input.url;
     await this.recordSourceObservation({
-      kind: "listing-present", jobId, source, sourceOfferId: sourceJobId, publicUrl, observedAt,
+      kind: "listing-present", jobId, source, sourceOfferId: sourceJobId, publicUrl: input.url, observedAt,
     });
   }
 
@@ -152,6 +155,7 @@ export class PrismaJobsRepository implements JobsRepositoryPort {
     }
     const duplicates = await this.prisma.job.findMany({
       where: {
+        ...RETAINED_JOB,
         OR: [
           { dedupKey: input.dedupKey },
           ...(input.sourceJobId

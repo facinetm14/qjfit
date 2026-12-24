@@ -18,8 +18,12 @@ Après un déploiement vérifié par HTTPS, le CD prépare un **brouillon** dans
 - Réseau externe `proxy-network` partagé avec Traefik. Le DNS de `qjfit.facinetkouyate.dev` doit pointer sur le VPS ; Traefik doit exposer `websecure` et le résolveur `letsencrypt`. Vérifier que le backend écoute sur le port 3000.
 - Conserver les secrets de déploiement existants, dont `VPS_DEPLOY_PATH`, dans GitHub Actions. Ne pas afficher `.env` ni la sortie complète de `docker compose config`. Le frontend ne reçoit pas les secrets du backend.
 
+## Sources d’offres
+
+France Travail est retiré de la collecte. Les anciennes données et migrations restent intactes mais ne participent plus aux nouvelles analyses. Le CD ne transmet plus les identifiants France Travail. Sans `WTTJ_RSS_FEED_URL` (variable GitHub Actions optionnelle contenant un flux autorisé), aucune collecte réelle n’est effectuée ; l’exemple fictif reste accessible. Ne pas configurer un flux tiers avant d’avoir vérifié les conditions de réutilisation.
+
 ## Vérifications et incident
 
-Le Compose attend PostgreSQL, lance `prisma migrate deploy` dans son conteneur non root, attend sa réussite et la santé de Redis avant de lancer l'API. Il ne supprime ni les volumes ni les images précédentes. Après démarrage, le CD vérifie le HTML et une réponse JSON de l'API de disponibilité par HTTPS, sans CV ni appel France Travail/OpenRouter. Un échec arrête la release GitHub Actions ; il ne revert pas à lui seul un déploiement déjà appliqué.
+Le Compose attend PostgreSQL, lance `prisma migrate deploy` dans son conteneur non root, attend sa réussite et la santé de Redis avant de lancer l'API. Il ne supprime ni les volumes ni les images précédentes. Après démarrage, le CD vérifie le HTML et une réponse JSON de l'API de disponibilité par HTTPS, sans CV ni appel aux sources ou à OpenRouter. Un échec arrête la release GitHub Actions ; il ne revert pas à lui seul un déploiement déjà appliqué.
 
 Sur le VPS, utiliser `docker compose -f docker-compose.prod.yml ps -a` depuis le répertoire de déploiement en définissant le SHA attendu. Vérifier la migration, les conteneurs et la route qui échoue. En cas de retour arrière, restaurer le fichier Compose et le SHA de la dernière release saine **seulement si le schéma appliqué est compatible** ; sinon corriger en avant. Ne jamais effacer les volumes pour revenir en arrière.

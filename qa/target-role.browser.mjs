@@ -10,10 +10,11 @@ const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
   page.setDefaultTimeout(8000);
+  let sourcesConfigured = false;
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
-    if (url.pathname === '/api/scoring/availability') return route.fulfill({ json: { status: 'available', enforced: false } });
+    if (url.pathname === '/api/scoring/availability') return route.fulfill({ json: { status: 'available', enforced: false, jobSourcesConfigured: sourcesConfigured } });
     if (url.pathname === '/api/match/preview') return route.fulfill({ json: { markdown, targetRole: 'Ingénieure backend' } });
     if (url.pathname === '/api/match/ranking-context') return route.fulfill({ status: 404 });
     if (url.pathname === '/api/match' && route.request().method() === 'POST') return route.fulfill({ status: 422, json: { error: 'Fin du scénario de test' } });
@@ -21,6 +22,12 @@ try {
     return route.continue();
   });
   await page.goto(origin);
+  assert.equal(await page.getByText('des offres France Travail', { exact: false }).count(), 0);
+  assert.equal(await page.getByText('Un CV, des offres d’emploi et un classement', { exact: false }).count(), 1);
+  await page.getByText('Aucune source d’offres disponible', { exact: false }).waitFor();
+  assert.equal(await page.locator('input[type=file]:not([disabled])').count(), 0);
+  sourcesConfigured = true;
+  await page.reload();
   const cvInput = page.locator('input[type=file]:not([disabled])');
   await cvInput.waitFor({ state: 'attached' });
   await cvInput.setInputFiles({

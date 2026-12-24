@@ -10,11 +10,6 @@ export const TYPES = {
   Config: Symbol.for("Config"),
   PrismaClient: Symbol.for("PrismaClient"),
   RedisClient: Symbol.for("RedisClient"),
-  FranceTravailConnectorOptions: Symbol.for("FranceTravailConnectorOptions"),
-  FranceTravailAuthClientOptions: Symbol.for(
-    "FranceTravailAuthClientOptions",
-  ),
-  FranceTravailAuthClient: Symbol.for("FranceTravailAuthClient"),
   WttjRssConnectorOptions: Symbol.for("WttjRssConnectorOptions"),
   FetchRunScheduler: Symbol.for("FetchRunScheduler"),
   PdfCvTextExtractor: Symbol.for("PdfCvTextExtractor"),

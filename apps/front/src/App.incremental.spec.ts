@@ -52,7 +52,7 @@ it.each(['ordinary', 'overwritten in another tab', 'erased in another tab'] as c
   const fresh: ApiScoredJob[] = Array.from({ length: 3 }, (_, n) => ({
     job: {
       id: `fresh-${n}`, conditionsVersion: '2'.repeat(64), title: 'Backend', company: 'Fictif', location: 'Paris',
-      contractType: 'CDI', remotePolicy: 'Hybrid', source: 'france-travail', description: 'Node.js',
+      contractType: 'CDI', remotePolicy: 'Hybrid', source: 'wttj-rss', description: 'Node.js',
       url: 'https://example.com/job', sourceJobId: null, dedupKey: `fixture-${n}`, fetchedAt: analysedAt,
     },
     score: 80, rankingScore: 80, summary: 'Fictif', missingSkills: [], matchReasons: [], redFlags: [], seniorityFit: 'good',

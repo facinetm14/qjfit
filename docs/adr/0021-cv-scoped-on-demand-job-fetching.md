@@ -6,6 +6,8 @@ Accepted
 ## Date
 2026-09-15
 
+> Source-specific France Travail assumptions are superseded by [ADR 0023](0023-withdraw-france-travail.md). The on-demand lifecycle is unchanged.
+
 ## Context
 
 A live-pipeline audit found the actual cause of "matching returns nothing": `FranceTravailConnector`

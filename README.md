@@ -41,7 +41,8 @@ cp .env.example .env
 ```
 
 2. Set `OPENROUTER_API_KEY` in `.env` before starting the API. Set
-   `FRANCE_TRAVAIL_CLIENT_ID` and `FRANCE_TRAVAIL_CLIENT_SECRET` to fetch offers.
+   `WTTJ_RSS_FEED_URL` only to a feed you are authorised to reuse. Without a feed,
+   live collection is unavailable; the fictional example remains available.
    The example file points Compose to its PostgreSQL and Redis services.
 
 ## Local Domain (`https://qjfit:8443`)

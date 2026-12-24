@@ -24,19 +24,20 @@ function buildJob(overrides: Partial<MatchedJob> = {}): MatchedJob {
 }
 
 describe('useJobFilters', () => {
-  it('includes all jobs by default', () => {
+  it('does not present withdrawn France Travail offers by default', () => {
     const jobs = ref<MatchedJob[]>([buildJob({ id: '1' }), buildJob({ id: '2', source: 'france-travail' })]);
     const { filteredJobs } = useJobFilters(jobs);
-    expect(filteredJobs.value.map((j) => j.id)).toEqual(['1', '2']);
+    expect(filteredJobs.value.map((j) => j.id)).toEqual(['1']);
   });
 
   it('toggleSource removes a source from the active set and re-filters reactively', () => {
-    const jobs = ref<MatchedJob[]>([buildJob({ id: '1', source: 'wttj-rss' }), buildJob({ id: '2', source: 'france-travail' })]);
+    const jobs = ref<MatchedJob[]>([buildJob({ id: '1', source: 'wttj-rss' }), buildJob({ id: '2', source: 'wttj-rss' })]);
     const { filteredJobs, toggleSource } = useJobFilters(jobs);
 
-    toggleSource('france-travail');
-
-    expect(filteredJobs.value.map((j) => j.id)).toEqual(['1']);
+    toggleSource('wttj-rss');
+    expect(filteredJobs.value).toEqual([]);
+    toggleSource('wttj-rss');
+    expect(filteredJobs.value.map((j) => j.id)).toEqual(['1', '2']);
   });
 
   it('toggleContract and toggleRemote can be toggled back on', () => {

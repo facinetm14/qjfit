@@ -9,25 +9,7 @@ const envSchema = z.object({
     .default("development"),
   PORT: z.coerce.number().int().positive(),
   CORS_ORIGIN: z.string().url(),
-  FRANCE_TRAVAIL_BASE_URL: z
-    .string()
-    .default("https://api.francetravail.io/partenaire/offresdemploi/v2"),
-  FRANCE_TRAVAIL_AUTH_URL: z
-    .string()
-    .default(
-      "https://entreprise.francetravail.fr/connexion/oauth2/access_token?realm=/partenaire",
-    ),
-  FRANCE_TRAVAIL_SCOPE: z
-    .string()
-    .default("api_offresdemploiv2 o2dsoffre"),
-  FRANCE_TRAVAIL_CLIENT_ID: z.string().default(""),
-  FRANCE_TRAVAIL_CLIENT_SECRET: z.string().default(""),
-  // Requested `range` window size per page of /offres/search, clamped to the
-  // API's documented max span of 150 — see FranceTravailConnector's
-  // MAX_PAGE_SPAN doc comment. The connector paginates through successive
-  // windows of this size until the source is exhausted.
-  FRANCE_TRAVAIL_PAGE_SIZE: z.coerce.number().int().min(1).max(150).default(150),
-  WTTJ_RSS_FEED_URL: z.string().default(""),
+  WTTJ_RSS_FEED_URL: z.string().trim().default(""),
   // PRD §3.4: recency tiebreak takes the top N most-recent relevance-filtered
   // jobs as LLM-scoring candidates.
   SCORING_CANDIDATE_LIMIT: z.coerce.number().int().min(1).default(50),

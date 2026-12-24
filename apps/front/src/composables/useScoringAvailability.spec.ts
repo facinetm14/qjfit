@@ -16,6 +16,17 @@ describe('scoring availability before CV selection', () => {
       .toContain('14:00 (heure de Paris)');
   });
 
+  it('blocks CV upload when no source is configured even if scoring quotas are disabled', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ status: 'available', enforced: false, jobSourcesConfigured: false })));
+    const flow = useScoringAvailability();
+    flow.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(flow.canUpload.value).toBe(false);
+    expect(flow.message.value).toContain('Aucune source d’offres disponible');
+    flow.stop();
+  });
+
   it('uses a read-only request and rechecks when the announced outage is over', async () => {
     vi.useFakeTimers();
     const retryAt = new Date(Date.now() + 5_000).toISOString();

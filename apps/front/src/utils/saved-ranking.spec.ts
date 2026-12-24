@@ -6,7 +6,7 @@ import type { SavedRankingInput, SavedRankingOffer } from "./saved-ranking.js";
 
 const start = Date.parse("2026-12-18T14:00:00Z");
 const publicOffer: SavedRankingOffer = {
-  source: "france-travail", offerId: "FT-1", title: "Backend Developer",
+  source: "wttj-rss", offerId: "WTTJ-1", title: "Backend Developer",
   company: "Example", location: "Paris", score: 82, contract: "CDI", remote: "Hybrid",
 };
 const input: SavedRankingInput = {
@@ -48,6 +48,17 @@ describe("local saved ranking", () => {
     expect(readRanking(storage, start + 1)).toEqual({
       ...input, version: 1, savedAt: new Date(start).toISOString(),
     });
+  });
+
+  it("hides withdrawn source records without deleting the local snapshot or reusing its ledger", () => {
+    const { storage, values } = fixture();
+    const legacy = { ...publicOffer, source: "france-travail" as const, offerId: "FT-1" };
+    expect(saveRanking(storage, { ...input, offers: [legacy, publicOffer] }, start)).toBe(true);
+    const before = values.get(SAVED_RANKING_KEY);
+    const current = readRanking(storage, start + 1);
+    expect(current?.offers).toEqual([publicOffer]);
+    expect(current?.evaluatedOfferDigests).toBeUndefined();
+    expect(values.get(SAVED_RANKING_KEY)).toEqual(before);
   });
 
   it("preserves order and independently displays the original analysis date", () => {

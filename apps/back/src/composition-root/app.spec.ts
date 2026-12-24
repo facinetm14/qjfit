@@ -584,7 +584,7 @@ describe("createApp", () => {
         const data = await submitRole("Data Engineer");
         const expectedRoles = ["Backend Engineer", "Data Engineer"];
         expect(ensureFreshJobPool.calls.map(call => call.querySignature)).toEqual([
-          "title:backend-engineer", "title:data-engineer",
+          "sources-v2:title:backend-engineer", "sources-v2:title:data-engineer",
         ]);
         expect(ensureFreshJobPool.calls.map(call => call.query.targetRole)).toEqual(expectedRoles);
         expect(input.mock.calls.map(([call]) => call.cvContext.targetRole)).toEqual(expectedRoles);
@@ -672,8 +672,8 @@ describe("createApp", () => {
     });
 
     maybeIt.each([
-      { preference: "", location: null, signature: "title:backend-developer", eligible: ["paris", "lyon"] },
-      { preference: "Mobilité : Lyon", location: "Lyon", signature: "title:backend-developer|mobility:lyon", eligible: ["lyon"] },
+      { preference: "", location: null, signature: "sources-v2:title:backend-developer", eligible: ["paris", "lyon"] },
+      { preference: "Mobilité : Lyon", location: "Lyon", signature: "sources-v2:title:backend-developer|mobility:lyon", eligible: ["lyon"] },
     ])("uses the visible CV for matching with mobility $location", async ({ preference, location, signature, eligible }) => {
       const jobs = ["Paris", "Lyon"].map((city) =>
         buildJob({ id: city.toLowerCase(), title: "Backend Developer", location: city, description: "Build and maintain APIs." }),

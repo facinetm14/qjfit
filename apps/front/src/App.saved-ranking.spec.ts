@@ -70,7 +70,7 @@ function click(root: TestNode, label: string) {
 }
 
 const publicOffer = {
-  source: 'france-travail', offerId: 'job-1', title: 'Offre publique', company: 'Acme',
+  source: 'wttj-rss', offerId: 'job-1', title: 'Offre publique', company: 'Acme',
   location: 'Paris', contract: 'CDI', remote: 'Full', score: 88,
 } as const;
 

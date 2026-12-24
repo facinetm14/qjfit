@@ -13,17 +13,17 @@ const closed = { status: 'closed' };
 const ftUrl = 'https://candidat.francetravail.fr/offres/recherche/detail/ABC123';
 const job: MatchedJob = {
   id: 'public-1', title: 'Backend', company: 'Fictif', location: 'Paris',
-  contract: 'CDI', remote: 'Hybrid', source: 'france-travail', score: 88,
+  contract: 'CDI', remote: 'Hybrid', source: 'wttj-rss', score: 88,
   daysAgo: 0, summary: 'Résumé fictif', reasons: [], gaps: [], full: '', url: ftUrl,
 };
 const text = (node: TestNode): string => node.text + node.children.map(text).join('');
 
-it('current result identifies France Travail but uses only the other currently active source', () => {
+it('current result identifies the retained source and uses the active official link', () => {
   const root = new TestNode('#root');
   const app = renderer.createApp(ResultCard, { job, initiallyOpen: true, availability: active });
   app.mount(root);
   try {
-    expect(text(root)).toContain('France Travail');
+    expect(text(root)).toContain('Welcome to the Jungle');
     expect(root.find(node => node.props.href === url)).toBeDefined();
     expect(root.find(node => node.props.href === ftUrl)).toBeUndefined();
   } finally { app.unmount(); }
@@ -38,8 +38,8 @@ it('saved result looks up only offer ids and keeps the original score and date f
   const ranking = {
     version: 1, analysedAt: '2026-12-17T10:00:00.000Z', savedAt: '2026-12-18T10:00:00.000Z',
     offers: [
-      { offerId: 'public-1', title: 'Backend', company: 'Fictif', location: 'Paris', contract: 'CDI', remote: 'Hybrid', source: 'france-travail', score: 88 },
-      { offerId: 'closed-1', title: 'Autre offre', company: 'Fictif', location: 'Paris', contract: 'CDI', remote: 'Hybrid', source: 'france-travail', score: 76 },
+      { offerId: 'public-1', title: 'Backend', company: 'Fictif', location: 'Paris', contract: 'CDI', remote: 'Hybrid', source: 'wttj-rss', score: 88 },
+      { offerId: 'closed-1', title: 'Autre offre', company: 'Fictif', location: 'Paris', contract: 'CDI', remote: 'Hybrid', source: 'wttj-rss', score: 76 },
     ],
   };
   const app = renderer.createApp(SavedRankingPanel, { ranking, message: null });

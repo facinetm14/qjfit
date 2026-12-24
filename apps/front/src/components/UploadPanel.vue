@@ -2,7 +2,7 @@
   <section class="banner" aria-labelledby="home-title">
     <div>
       <h1 id="home-title">Trouvez votre<br>prochain poste.</h1>
-      <p>Un CV, des offres France Travail et un classement qui explique chaque correspondance.</p>
+      <p>Un CV, des offres d’emploi et un classement qui explique chaque correspondance.</p>
     </div>
     <svg class="routes" viewBox="0 0 450 210" role="img" aria-label="Un CV mène à trois offres classées par correspondance">
       <g fill="none" stroke-width="9">

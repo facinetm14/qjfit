@@ -289,8 +289,8 @@ describe("CreateMatchRequestUseCase", () => {
       results: [{ job: { id: job.id }, score: 80 }],
     });
     expect(live).toHaveProperty("skillEvidenceByJob", hasEvidence ? { [job.id]: [verified] } : {});
-    expect(JSON.parse(records.get(`match-ticket:${ticketId}`)!)).not.toHaveProperty("skillEvidenceByJob");
-    expect(records.get(`match-ticket:${ticketId}`)).not.toContain(excerpt);
+    expect(JSON.parse(records.get(`match-ticket:v2:${ticketId}`)!)).not.toHaveProperty("skillEvidenceByJob");
+    expect(records.get(`match-ticket:v2:${ticketId}`)).not.toContain(excerpt);
     const reopened = await new GetMatchTicketUseCase(new RedisMatchTicketStoreAdapter(redis)).execute(ticketId);
     expect(reopened).toMatchObject({
       status: "completed",
@@ -362,8 +362,8 @@ describe("CreateMatchRequestUseCase", () => {
       await flushMicrotasks();
     }
     expect(ensureFreshJobPool.calls.map(call => call.querySignature)).toEqual([
-      "title:backend-engineer|exp:junior",
-      "title:data-engineer|exp:senior",
+      "sources-v2:title:backend-engineer|exp:junior",
+      "sources-v2:title:data-engineer|exp:senior",
     ]);
     expect(ensureFreshJobPool.calls.map(call => call.query)).toEqual([
       { targetRole: "Backend Engineer", location: null, contractTypes: [] },
@@ -498,7 +498,7 @@ describe("CreateMatchRequestUseCase", () => {
     expect(scoreMatchCandidates.calls[0]?.cvMarkdown).toBe("Backend Developer, Paris, CDI");
     expect(ensureFreshJobPoolForSignature.calls).toEqual([
       {
-        querySignature: "title:backend-developer|mobility:paris|contract:cdi",
+        querySignature: "sources-v2:title:backend-developer|mobility:paris|contract:cdi",
         now: new Date("2026-07-24T10:00:00.000Z"),
         query: {
           targetRole: "Backend Developer",

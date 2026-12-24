@@ -187,7 +187,7 @@ export class CreateMatchRequestUseCase {
     let skipped = 0;
     try {
       await this.ensureFreshJobPoolForSignature.execute({
-        querySignature: buildQuerySignature({ ...cvContext, location: scopedLocation }),
+        querySignature: `sources-v2:${buildQuerySignature({ ...cvContext, location: scopedLocation })}`,
         now,
         query: {
           targetRole: cvContext.targetRole,
